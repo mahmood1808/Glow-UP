@@ -40,7 +40,7 @@ MIN_KCAL = {"male": 1500, "female": 1200}
 def normalize(text):
     for a, b in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه")):
         text = text.replace(a, b)
-    return text.strip().lower()
+    return text.strip().lower().replace("خبز", "عيش")      # البحث بأي الكلمتين
 
 
 def secret_key():
