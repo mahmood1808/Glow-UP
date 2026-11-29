@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 import db
+import phone
 from fitness_calc import REP_EXERCISES, daily_burn
 
 KCAL_OK = 0.10      # داخل النطاق: اليوم محسوب كامل
@@ -37,10 +38,13 @@ def history(user, end=None):
     ex = {}
     for r in q("SELECT * FROM exercise_log WHERE user_id=? AND date<=?"):
         ex.setdefault(r["date"], []).append(r)
-    logged = set(days) | set(food) | set(water) | set(ex)
-    if not logged:
+    # يوم فيه خطوات الموبايل بس مش محسوب "تسجيل" من المستخدم
+    entered = {d for d, r in days.items() if r["weight"] is not None or r["food_done"]
+               or (r["steps"] is not None and not r["steps_auto"])}
+    logged = entered | set(food) | set(water) | set(ex)
+    if not logged and not days:
         return pd.DataFrame()
-    first = date.fromisoformat(min(logged))
+    first = date.fromisoformat(min(logged | set(days)))
     rows, weight_for_burn = [], user["weight"]
     for i in range((end - first).days + 1):
         d = (first + timedelta(i)).isoformat()
@@ -59,10 +63,14 @@ def history(user, end=None):
                 minutes += r["amount"]
         person = dict(weight=weight_for_burn, height_cm=user["height_cm"],
                       age=user["age"], sex=user["sex"])
-        burn = daily_burn(person, 0 if np.isnan(steps) else steps, timed, reps)
+        net_steps = steps
+        if day and day["steps_auto"] and not np.isnan(steps):
+            counted = sum(phone.CADENCE.get(name, 0) * amount for name, amount in timed)
+            net_steps = max(steps - counted, 0)
+        burn = daily_burn(person, 0 if np.isnan(net_steps) else net_steps, timed, reps)
         done = bool(day and day["food_done"])
         rows.append(dict(
-            day=i, date=d, weight=weight, steps=steps, minutes=minutes, burn=burn,
+            day=i, date=d, weight=weight, steps=steps, net_steps=net_steps, minutes=minutes, burn=burn,
             eaten=food.get(d, 0.0),
             # للتوقع: الأيام اللي أكلها متسجل كامل بس
             food=food.get(d, 0.0) if done and d in food else np.nan,

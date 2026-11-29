@@ -3,6 +3,10 @@ plugins {
     id "com.chaquo.python"
 }
 
+// مفتاح التوقيع الثابت بيتبعت من GitHub Secrets، وعمره ما يتحط في الكود
+def keystore = System.getenv("KEYSTORE_FILE")
+def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+
 android {
     namespace "com.glowup.app"
     compileSdk 35
@@ -11,12 +15,31 @@ android {
         applicationId "com.glowup.app"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode buildNumber + 1
+        versionName "1.${buildNumber}"
         ndk {
             // arm64: الموبايلات الحديثة، x86_64: المحاكي
             abiFilters "arm64-v8a", "x86_64"
         }
+    }
+    signingConfigs {
+        fixed {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias "glowup"
+                keyPassword System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (keystore) signingConfig signingConfigs.fixed
+            minifyEnabled false
+        }
+    }
+    lint {
+        checkReleaseBuilds false
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -28,7 +51,7 @@ chaquopy {
     defaultConfig {
         version = "3.11"
         pip {
-            // ناخد نسخ جاهزة لأندرويد بدل ما pip يحاول يبني من المصدر
+            // نفضّل النسخ الجاهزة لأندرويد بدل ما pip يحاول يبني من المصدر
             options "--prefer-binary"
             install "flask"
             install "numpy"

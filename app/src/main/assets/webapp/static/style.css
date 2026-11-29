@@ -139,3 +139,6 @@ dl,dd{margin:0}
 .scroll{overflow-x:auto;margin:12px 0}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.88rem}
 th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500}
+
+/* صفحات البيانات والخطوات */
+.form>h1{margin-bottom:16px}.panel.stack>h2{margin:0}

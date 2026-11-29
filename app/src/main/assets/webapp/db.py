@@ -6,10 +6,12 @@ CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL,
   age INTEGER, sex TEXT, height_cm REAL, weight REAL,
   goal TEXT, kcal_target INTEGER, water_target INTEGER, steps_target INTEGER,
-  workout_days INTEGER, reminder TEXT, goal_weight REAL, goal_start REAL);
+  workout_days INTEGER, reminder TEXT, goal_weight REAL, goal_start REAL,
+  phone_steps_since TEXT, participant TEXT);
 CREATE TABLE IF NOT EXISTS days(
   user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL,
   weight REAL, steps INTEGER, food_done INTEGER NOT NULL DEFAULT 0,
+  steps_auto INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(user_id, date));
 CREATE TABLE IF NOT EXISTS foods_log(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL,
@@ -53,8 +55,10 @@ def init():
     con = get()
     con.executescript(SCHEMA)
     # ترقية قاعدة بيانات من نسخة أقدم
-    have = {r["name"] for r in con.execute("PRAGMA table_info(users)")}
-    for column in ("goal_weight", "goal_start"):
-        if column not in have:
-            con.execute(f"ALTER TABLE users ADD COLUMN {column} REAL")
+    for table, column, kind in (
+            ("users", "goal_weight", "REAL"), ("users", "goal_start", "REAL"),
+            ("users", "phone_steps_since", "TEXT"), ("users", "participant", "TEXT"),
+            ("days", "steps_auto", "INTEGER NOT NULL DEFAULT 0")):
+        if column not in {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
     con.commit()

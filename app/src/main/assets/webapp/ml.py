@@ -59,6 +59,8 @@ def predict(bundle, history, age, height, male):
               and 18 <= age <= 50)
     if enough:
         past = past.copy()
+        if "net_steps" in past:       # خطوات من غير اللي اتحسبت كتمرين
+            past["steps"] = past.net_steps
         past["steps"] = past.steps.fillna(past.steps.mean())
         feats = window_features(past, age, height, male)
         x = pd.DataFrame([feats])[bundle["columns"]]

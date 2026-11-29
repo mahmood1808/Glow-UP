@@ -113,7 +113,11 @@
   <form method="post" action="{{ url_for('save_day') }}" class="grid">
     {{ hidden() }}
     <label>الوزن الصبح (كجم) <input type="number" step="0.1" name="weight" value="{{ day.weight if day and day.weight is not none else '' }}"></label>
-    <label>الخطوات <input type="number" name="steps" value="{{ day.steps if day and day.steps is not none else '' }}"><small>من غير خطوات المشي أو الجري اللي سجلته كتمرين</small></label>
+    {% set auto = day and day.steps_auto and day.steps is not none %}
+    <label>الخطوات <input type="number" name="steps" value="{{ day.steps if day and day.steps is not none and not auto else '' }}" placeholder="{{ 'من الموبايل: ' ~ day.steps if auto else '' }}">
+    {% if auto %}<small>سيبها فاضية عشان تفضل من الموبايل. خطوات المشي والجري والكورة اللي سجلتها كتمرين بنخصم تقديرها من الحرق.</small>
+    {% elif g.user.phone_steps_since %}<small>سيبها فاضية وهتتعد من الموبايل</small>
+    {% else %}<small>من غير خطوات المشي أو الجري اللي سجلته كتمرين</small>{% endif %}</label>
     <label class="check wide"><input type="checkbox" name="food_done" {{ 'checked' if day and day.food_done }}> سجلت كل أكلي لليوم ده</label>
     <button class="wide">احفظ اليوم</button>
   </form>

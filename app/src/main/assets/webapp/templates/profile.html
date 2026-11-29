@@ -23,4 +23,22 @@
     <button class="wide">احفظ</button>
   </form>
 </section>
+{% if config.ANDROID %}
+<section class="panel form stack" id="steps">
+  <h2>عد الخطوات من الموبايل</h2>
+  <p class="muted">حساس الموبايل بيعد خطواتك وهو معاك. هيظهر إشعار ثابت صغير طول ما العد شغال، والعد بيبدأ من وقت التفعيل.</p>
+  {% if u.phone_steps_since %}<p id="steps-status" role="status"></p>
+  <button type="button" id="steps-allow" hidden>اسمح بقراءة الحساس</button>{% endif %}
+  <form method="post" action="{{ url_for('auto_steps') }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="on" value="{{ '0' if u.phone_steps_since else '1' }}">
+    <button class="{{ 'soft' if u.phone_steps_since }}">{{ "وقف العد" if u.phone_steps_since else "شغل العد التلقائي" }}</button>
+  </form>
+</section>
+{% endif %}
+<section class="panel form stack">
+  <h2>بياناتي</h2>
+  <p class="muted">نسخة احتياطية، واسترجاعها، والمشاركة في تحسين التوقع.</p>
+  <a href="{{ url_for('data_page') }}">افتح صفحة البيانات</a>
+</section>
 {% endblock %}

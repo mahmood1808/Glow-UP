@@ -60,6 +60,38 @@ if (window.AndroidApp) {
   window.AndroidApp.setReminder(document.body.dataset.reminder || "");
   if (notify) notify.hidden = true;
 }
+// عد الخطوات: الخدمة في أندرويد
+const wantSteps = document.body.dataset.steps;
+if (window.AndroidApp && wantSteps) {
+  window.AndroidApp.setStepCounter(wantSteps === "on");
+  const status = document.getElementById("steps-status"), allow = document.getElementById("steps-allow");
+  if (status) {
+    const messages = {
+      ok: "العد شغال.", nosensor: "الموبايل ده مفيهوش حساس خطوات، فسجلها بإيدك.",
+      permission: "محتاج تسمح للتطبيق يقرأ النشاط البدني. لو الزرار ما عملش حاجة، فعلها من إعدادات الموبايل ثم التطبيقات ثم Glow Up ثم الأذونات."
+    };
+    const show = () => {
+      const s = window.AndroidApp.stepStatus();
+      status.textContent = messages[s] || "";
+      allow.hidden = s !== "permission";
+    };
+    allow.onclick = () => window.AndroidApp.askSteps();
+    window.addEventListener("focus", show);
+    document.addEventListener("steps-changed", show);
+    show();
+  }
+}
+
+// جوه التطبيق المتصفح مش بينزل ملفات، فبنسلمها لأندرويد يحفظها
+if (window.AndroidApp) document.querySelectorAll("form[data-save]").forEach(form => form.onsubmit = async e => {
+  e.preventDefault();
+  const post = form.method === "post";
+  const res = await fetch(form.getAttribute("action"), post ? { method: "POST", body: new FormData(form) } : {});
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "");
+  if (res.ok && name) window.AndroidApp.saveFile(name[1], await res.text());
+  else location.reload();
+});
+
 if (notify) notify.onclick = async () => {
   if (!("Notification" in window)) { notify.textContent = "المتصفح مش بيدعم الإشعارات"; return; }
   const ok = await Notification.requestPermission();

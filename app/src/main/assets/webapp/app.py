@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import secrets
@@ -6,13 +7,15 @@ from functools import wraps
 from pathlib import Path
 
 import pandas as pd
-from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
+from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import backup
 import db
 import insights
 import ml
+import phone
 import stats
 from fitness_calc import MET, REP_EXERCISES, bmr, exercise_kcal, load_foods, reps_kcal
 
@@ -68,7 +71,9 @@ def create_app(test_config=None):
     app = Flask(__name__)
     app.config.update(SECRET_KEY=secret_key(), DATABASE=str(DATA / "app.db"),
                       PERMANENT_SESSION_LIFETIME=timedelta(days=365),
-                      SESSION_COOKIE_SAMESITE="Lax")
+                      SESSION_COOKIE_SAMESITE="Lax",
+                      ANDROID=ANDROID, STEPS_FILE=str(DATA / "phone_steps.json"),
+                      MAX_CONTENT_LENGTH=20 * 1024 * 1024)
     app.config.update(test_config or {})
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     app.teardown_appcontext(db.close)
@@ -87,6 +92,13 @@ def create_app(test_config=None):
         g.user = None
         if "uid" in session:
             g.user = db.get().execute("SELECT * FROM users WHERE id=?", (session["uid"],)).fetchone()
+        g.phone_steps = None
+        if app.config["ANDROID"] and request.endpoint != "static":
+            if g.user:
+                phone.sync(db.get(), g.user, Path(app.config["STEPS_FILE"]))
+            # الخدمة تشتغل لو أي حساب على الموبايل مفعل العد
+            g.phone_steps = bool(db.get().execute(
+                "SELECT 1 FROM users WHERE phone_steps_since IS NOT NULL").fetchone())
         if ANDROID:
             session.permanent = True     # يفضل داخل بعد قفل التطبيق
         if "csrf" not in session:
@@ -100,7 +112,8 @@ def create_app(test_config=None):
         def wrapped(*a, **kw):
             if not g.user:
                 return redirect(url_for("login"))
-            if not g.user["kcal_target"] and view.__name__ != "profile":
+            if not g.user["kcal_target"] and view.__name__ not in (
+                    "profile", "data_page", "export_backup", "restore_backup"):
                 return redirect(url_for("profile"))
             return view(*a, **kw)
         return wrapped
@@ -450,10 +463,11 @@ def create_app(test_config=None):
             flash(str(e))
             return back(d)
         done = 1 if request.form.get("food_done") else 0
+        # خانة خطوات فاضية: نرجع لعداد الموبايل (لو متفعل)
         db.get().execute(
             "INSERT INTO days(user_id,date,weight,steps,food_done) VALUES(?,?,?,?,?) "
             "ON CONFLICT(user_id,date) DO UPDATE SET weight=excluded.weight,"
-            "steps=excluded.steps,food_done=excluded.food_done",
+            "steps=excluded.steps,steps_auto=0,food_done=excluded.food_done",
             (g.user["id"], d.isoformat(), weight, steps, done))
         db.get().commit()
         flash("اتحفظ")
@@ -471,6 +485,67 @@ def create_app(test_config=None):
         if not cur.rowcount:
             abort(404)
         return back(parse_date(request.form.get("date")))
+
+    @app.post("/steps/auto")
+    @login_required
+    def auto_steps():
+        if not app.config["ANDROID"]:
+            abort(404)
+        con = db.get()
+        if request.form.get("on") == "1":
+            # موبايل واحد = شخص واحد
+            con.execute("UPDATE users SET phone_steps_since=NULL WHERE id<>?", (g.user["id"],))
+            con.execute("UPDATE users SET phone_steps_since=COALESCE(phone_steps_since,?)"
+                        " WHERE id=?", (date.today().isoformat(), g.user["id"]))
+            flash("اتفعل عد الخطوات من الموبايل")
+        else:
+            con.execute("UPDATE users SET phone_steps_since=NULL WHERE id=?", (g.user["id"],))
+            flash("اتوقف عد الخطوات")
+        con.commit()
+        return redirect(url_for("profile", _anchor="steps"))
+
+    def download(content, name):
+        return Response(json.dumps(content, ensure_ascii=False), mimetype="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                 "Cache-Control": "no-store"})
+
+    @app.get("/data")
+    @login_required
+    def data_page():
+        return render_template("data.html")
+
+    @app.get("/backup")
+    @login_required
+    def export_backup():
+        if not g.user["kcal_target"]:
+            flash("لسه مفيش بيانات تتحفظ")
+            return redirect(url_for("data_page"))
+        return download(backup.export(db.get(), g.user), f"glowup-backup-{date.today()}.json")
+
+    @app.post("/restore")
+    @login_required
+    def restore_backup():
+        upload = request.files.get("file")
+        if not upload or not request.form.get("confirm"):
+            flash("اختار الملف ووافق على الاستبدال")
+            return redirect(url_for("data_page"))
+        try:
+            data = json.loads(upload.read().decode("utf-8-sig"))
+            backup.restore(db.get(), g.user, data, MIN_KCAL)
+        except (ValueError, RecursionError):
+            flash("الملف ده مش نسخة احتياطية سليمة، وما اتغيرش أي حاجة")
+            return redirect(url_for("data_page"))
+        flash("رجعت بياناتك")
+        return redirect(url_for("today"))
+
+    @app.post("/research")
+    @login_required
+    def export_research():
+        if not request.form.get("consent"):
+            flash("لازم توافق الأول")
+            return redirect(url_for("data_page"))
+        content = backup.research(db.get(), g.user)
+        return download(content, f"glowup-research-{content['participant']}.json")
 
     @app.route("/stats")
     @login_required
