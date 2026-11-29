@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+{% set u = g.user %}
+<section class="panel form">
+  <h1>بياناتي وخطتي</h1>
+  <p class="muted">التطبيق للبالغين (18+) والأرقام تقديرية مش بديل عن دكتور أو أخصائي تغذية.</p>
+  <form method="post" class="grid">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label>السن <input type="number" name="age" min="18" max="90" value="{{ u.age or '' }}" required></label>
+    <label>النوع <select name="sex">
+      <option value="male" {{ 'selected' if u.sex=='male' }}>ذكر</option>
+      <option value="female" {{ 'selected' if u.sex=='female' }}>أنثى</option></select></label>
+    <label>الطول (سم) <input type="number" step="0.1" name="height_cm" value="{{ u.height_cm or '' }}" required></label>
+    <label>الوزن (كجم) <input type="number" step="0.1" name="weight" value="{{ u.weight or '' }}" required></label>
+    <label>الهدف <select name="goal">
+      {% for k, v in goals.items() %}<option value="{{ k }}" {{ 'selected' if u.goal==k }}>{{ v[0] }}</option>{% endfor %}</select></label>
+    <label>الوزن المستهدف (اختياري) <input type="number" step="0.1" name="goal_weight" min="35" max="250" value="{{ u.goal_weight or '' }}"><small>لخطة التخسيس أو الزيادة</small></label>
+    <label>سعرات اليوم (سيبها فاضية نحسبها) <input type="number" name="kcal_target" placeholder="{{ 'الحالي: ' ~ u.kcal_target if u.kcal_target else '' }}"></label>
+    <label>هدف المية (مل) <input type="number" name="water_target" value="{{ u.water_target or 2000 }}" required></label>
+    <label>هدف الخطوات <input type="number" name="steps_target" value="{{ u.steps_target or 7000 }}" required></label>
+    <label>أيام التمرين في الأسبوع <input type="number" name="workout_days" min="0" max="7" value="{{ u.workout_days if u.workout_days is not none else 3 }}" required></label>
+    <label>ميعاد التذكير <input type="time" name="reminder" value="{{ u.reminder or '21:00' }}"></label>
+    <button class="wide">احفظ</button>
+  </form>
+</section>
+{% endblock %}

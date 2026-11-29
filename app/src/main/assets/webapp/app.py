@@ -1,0 +1,503 @@
+import math
+import os
+import secrets
+from datetime import date, timedelta
+from functools import wraps
+from pathlib import Path
+
+import pandas as pd
+from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
+                   request, session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import db
+import insights
+import ml
+import stats
+from fitness_calc import MET, REP_EXERCISES, bmr, exercise_kcal, load_foods, reps_kcal
+
+BASE = Path(__file__).parent
+# مكان البيانات: على الموبايل بيبقى منفصل عن ملفات التطبيق
+DATA = Path(os.environ.get("GLOWUP_DATA") or BASE / "instance")
+ANDROID = bool(os.environ.get("GLOWUP_ANDROID"))
+MINE = "أكلاتي"
+ICONS = {"مشروبات": "cup", "شوكولاتات": "chocolate", "بسكويت": "cookie", "شيبسي": "chips",
+         "حبوب": "bowl", "بقوليات": "bean", "لحوم": "meat", "أسماك": "fish",
+         "خضار ومحاشي": "pot", "ساندوتشات": "sandwich", "حلويات": "cake", "خضروات": "carrot",
+         "فواكه": "apple", "جبن": "cheese", "بيض": "egg", "عيش": "bread", MINE: "bookmark"}
+GOALS = {"lose": ("تخسيس", -400), "keep": ("تثبيت", 0), "gain": ("زيادة", 300)}
+MIN_KCAL = {"male": 1500, "female": 1200}
+
+
+def normalize(text):
+    for a, b in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه")):
+        text = text.replace(a, b)
+    return text.strip().lower()
+
+
+def secret_key():
+    if os.environ.get("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    f = DATA / "secret_key"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    if not f.exists():
+        f.write_text(secrets.token_hex(32))
+    return f.read_text()
+
+
+def number(name, low, high, cast=float):
+    """رقم من الفورم داخل حدود، وإلا ValueError برسالة."""
+    try:
+        v = cast(request.form[name])
+    except (KeyError, ValueError):
+        raise ValueError("اكتب رقم صحيح")
+    if not math.isfinite(v) or not low <= v <= high:
+        raise ValueError(f"القيمة لازم تكون بين {low} و {high}")
+    return v
+
+
+def parse_date(text):
+    try:
+        d = date.fromisoformat(text or "")
+    except ValueError:
+        return date.today()
+    return max(min(d, date.today()), date.today() - timedelta(365))
+
+
+def create_app(test_config=None):
+    app = Flask(__name__)
+    app.config.update(SECRET_KEY=secret_key(), DATABASE=str(DATA / "app.db"),
+                      PERMANENT_SESSION_LIFETIME=timedelta(days=365),
+                      SESSION_COOKIE_SAMESITE="Lax")
+    app.config.update(test_config or {})
+    Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
+    app.teardown_appcontext(db.close)
+    with app.app_context():
+        db.init()
+
+    foods = load_foods(BASE / "foods.csv")
+    search_names = foods.name.map(normalize)
+    categories = [(c, next((v for k, v in ICONS.items() if c.startswith(k)), "bowl"),
+                   int((foods.category == c).sum()))
+                  for c in [MINE, *foods.category.unique()]]
+    model = ml.load()
+
+    @app.before_request
+    def prepare():
+        g.user = None
+        if "uid" in session:
+            g.user = db.get().execute("SELECT * FROM users WHERE id=?", (session["uid"],)).fetchone()
+        if ANDROID:
+            session.permanent = True     # يفضل داخل بعد قفل التطبيق
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_hex(16)
+        if request.method == "POST" and not secrets.compare_digest(
+                request.form.get("csrf", "").encode(), session["csrf"].encode()):
+            abort(400)
+
+    def login_required(view):
+        @wraps(view)
+        def wrapped(*a, **kw):
+            if not g.user:
+                return redirect(url_for("login"))
+            if not g.user["kcal_target"] and view.__name__ != "profile":
+                return redirect(url_for("profile"))
+            return view(*a, **kw)
+        return wrapped
+
+    @app.route("/register", methods=["GET", "POST"])
+    def register():
+        if request.method == "POST":
+            name = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+            if len(name) < 3 or len(password) < 8:
+                flash("الاسم 3 حروف على الأقل وكلمة السر 8 على الأقل")
+            elif db.get().execute("SELECT 1 FROM users WHERE username=?", (name,)).fetchone():
+                flash("الاسم ده مستخدم")
+            else:
+                cur = db.get().execute("INSERT INTO users(username,password) VALUES(?,?)",
+                                       (name, generate_password_hash(password, method="pbkdf2:sha256")))
+                db.get().commit()
+                session.clear()
+                session["uid"] = cur.lastrowid
+                return redirect(url_for("profile"))
+        return render_template("auth.html", register=True)
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            row = db.get().execute("SELECT * FROM users WHERE username=?",
+                                   (request.form.get("username", "").strip(),)).fetchone()
+            if row and check_password_hash(row["password"], request.form.get("password", "")):
+                session.clear()
+                session["uid"] = row["id"]
+                return redirect(url_for("today"))
+            flash("الاسم أو كلمة السر غلط")
+        return render_template("auth.html", register=False)
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.route("/profile", methods=["GET", "POST"])
+    @login_required
+    def profile():
+        if request.method == "POST":
+            try:
+                f = request.form
+                sex, goal = f.get("sex"), f.get("goal")
+                if sex not in MIN_KCAL or goal not in GOALS:
+                    raise ValueError("اختار النوع والهدف")
+                age = number("age", 18, 90, int)
+                height = number("height_cm", 130, 220)
+                weight = number("weight", 35, 250)
+                if goal == "lose" and weight / (height / 100) ** 2 < 18.5:
+                    raise ValueError("وزنك أقل من الطبيعي، فخطة التخسيس مش متاحة. استشير دكتور")
+                if f.get("kcal_target", "").strip():
+                    kcal = number("kcal_target", MIN_KCAL[sex], 6000, int)
+                else:
+                    need = bmr(weight, height, age, sex) * 1.2
+                    kcal = max(round(need + GOALS[goal][1]), MIN_KCAL[sex])
+                goal_weight = goal_start = None
+                if goal != "keep" and f.get("goal_weight", "").strip():
+                    goal_weight = number("goal_weight", 35, 250)
+                    if goal_weight / (height / 100) ** 2 < 18.5:
+                        low = math.ceil(18.5 * (height / 100) ** 2)
+                        raise ValueError(f"الوزن المستهدف أقل من الطبيعي لطولك. أقل هدف مناسب {low} كجم")
+                    same = g.user["goal_weight"] == goal_weight and g.user["goal"] == goal
+                    if not same and (goal_weight >= weight if goal == "lose" else goal_weight <= weight):
+                        raise ValueError("الوزن المستهدف لازم يكون "
+                                         + ("أقل" if goal == "lose" else "أعلى") + " من وزنك الحالي")
+                    goal_start = g.user["goal_start"] if same else weight
+                reminder = f.get("reminder", "") or "21:00"
+                values = (age, sex, height, weight, goal, kcal,
+                          number("water_target", 500, 6000, int),
+                          number("steps_target", 1000, 40000, int),
+                          number("workout_days", 0, 7, int), reminder[:5], goal_weight, goal_start,
+                          g.user["id"])
+            except ValueError as e:
+                flash(str(e))
+            else:
+                db.get().execute(
+                    "UPDATE users SET age=?,sex=?,height_cm=?,weight=?,goal=?,kcal_target=?,"
+                    "water_target=?,steps_target=?,workout_days=?,reminder=?,goal_weight=?,"
+                    "goal_start=? WHERE id=?", values)
+                db.get().commit()
+                flash("اتحفظت الخطة")
+                return redirect(url_for("today"))
+        return render_template("profile.html", goals=GOALS)
+
+    def back(d):
+        return redirect(url_for("today", date=d.isoformat()))
+
+    def finished_days():
+        """السجل لحد آخر يوم خلص: النهارده يدخل بس لو المستخدم قفل تسجيل أكله."""
+        h = stats.history(g.user)
+        if not h.empty and pd.isna(h.food.iloc[-1]):
+            h = h.iloc[:-1]
+        return h
+
+    def forecast(h):
+        """التوقع الحالي، ويتحفظ عشان نقارنه بالحقيقة بعدين."""
+        if h.empty:
+            return None
+        p = ml.predict(model, h, g.user["age"], g.user["height_cm"],
+                       int(g.user["sex"] == "male"))
+        insights.record_prediction(h, g.user, p)
+        return p
+
+    @app.route("/")
+    @login_required
+    def today():
+        d = parse_date(request.args.get("date"))
+        con, key = db.get(), (g.user["id"], d.isoformat())
+        rows = lambda t: con.execute(
+            f"SELECT * FROM {t} WHERE user_id=? AND date=? ORDER BY id", key).fetchall()
+        day = con.execute("SELECT * FROM days WHERE user_id=? AND date=?", key).fetchone()
+        food, water = rows("foods_log"), rows("water_log")
+        weight = (day and day["weight"]) or g.user["weight"]
+        exercises = []
+        for r in rows("exercise_log"):
+            calc = reps_kcal if r["unit"] == "rep" else exercise_kcal
+            exercises.append(dict(r, kcal=calc(r["name"], r["amount"], weight)))
+        h = stats.history(g.user, d)
+        totals = {k: sum(r[k] or 0 for r in food) for k in ("kcal", "protein", "fat", "carbs")}
+        partial = any(r["protein"] is None or r["fat"] is None or r["carbs"] is None for r in food)
+        recent = con.execute(
+            "SELECT * FROM foods_log WHERE id IN (SELECT MAX(id) FROM foods_log WHERE user_id=?"
+            " GROUP BY name, amount, unit) ORDER BY id DESC LIMIT 6", (g.user["id"],)).fetchall()
+        mine = con.execute("SELECT * FROM custom_foods WHERE user_id=? ORDER BY name",
+                           (g.user["id"],)).fetchall()
+        forecast(finished_days())
+        meals = con.execute(
+            "SELECT m.id, m.name, COUNT(i.id) n, SUM(i.kcal) kcal FROM meals m"
+            " JOIN meal_items i ON i.meal_id=m.id WHERE m.user_id=? GROUP BY m.id ORDER BY m.name",
+            (g.user["id"],)).fetchall()
+        score = None
+        if not h.empty:
+            score = dict(streak=stats.streak(h), badges=stats.badges(h, g.user))
+        return render_template(
+            "today.html", meals=meals, kcal_low=stats.kcal_range(g.user["kcal_target"])[0],
+            kcal_high=stats.kcal_range(g.user["kcal_target"])[1],
+            status=stats.kcal_status(sum(r["kcal"] or 0 for r in food), g.user["kcal_target"]),
+            categories=categories, recent=recent, mine=mine, score=score, d=d, prev=d - timedelta(1), next=d + timedelta(1),
+            is_today=d == date.today(), day=day, food=food, water=water,
+            water_total=sum(r["ml"] for r in water), exercises=exercises, totals=totals,
+            partial=partial, burn=h.burn.iloc[-1] if not h.empty else None,
+            met=MET, rep_ex=REP_EXERCISES)
+
+    @app.get("/api/foods")
+    @login_required
+    def api_foods():
+        words = normalize(request.args.get("q", "")).split()
+        category = request.args.get("cat", "")
+        if not words and not category:
+            return jsonify([])
+        matches = lambda name: all(w in normalize(name) for w in words)
+        result = []
+        if category in ("", MINE):
+            rows = db.get().execute("SELECT * FROM custom_foods WHERE user_id=? ORDER BY name",
+                                    (g.user["id"],))
+            result = [dict(id=f"c{r['id']}", name=r["name"], kcal=r["kcal"], unit=r["unit"],
+                           mine=True) for r in rows if matches(r["name"])]
+        if category != MINE:
+            mask = search_names.map(lambda n: all(w in n for w in words)).astype(bool)
+            if category:
+                mask &= foods.category == category
+            found = foods[mask]
+            late = ~search_names[mask].str.startswith(" ".join(words))
+            found = found.assign(late=late).sort_values(["late", "name"])
+            result += [dict(id=str(i), name=r["name"], kcal=float(r.energy_kcal), unit=r.unit,
+                            mine=False) for i, r in found.iterrows()]
+        return jsonify(result[:80])
+
+    def log_food(d, name, amount, unit, kcal, protein=None, fat=None, carbs=None):
+        db.get().execute(
+            "INSERT INTO foods_log(user_id,date,name,amount,unit,kcal,protein,fat,carbs)"
+            " VALUES(?,?,?,?,?,?,?,?,?)",
+            (g.user["id"], d.isoformat(), name, amount, unit, kcal, protein, fat, carbs))
+        db.get().commit()
+        flash(f"اتضاف: {name} ({round(kcal)} سعر)")
+
+    @app.post("/food")
+    @login_required
+    def add_food():
+        d = parse_date(request.form.get("date"))
+        fid = request.form.get("food_id", "")
+        try:
+            if fid.startswith("c"):
+                own = db.get().execute("SELECT * FROM custom_foods WHERE id=? AND user_id=?",
+                                       (int(fid[1:]), g.user["id"])).fetchone()
+                if not own:
+                    raise KeyError
+            else:
+                own, row = None, foods.loc[int(fid)]
+        except (ValueError, KeyError, OverflowError):
+            flash("اختار الأكلة من القايمة")
+            return back(d)
+        unit = own["unit"] if own else row.unit
+        low, high = {"serving": (0.25, 50), "piece": (0.5, 30)}.get(unit, (1, 3000))
+        try:
+            amount = number("amount", low, high)
+        except ValueError as e:
+            flash(str(e))
+            return back(d)
+        if own:
+            per = 1 if own["unit"] == "serving" else 100
+            log_food(d, own["name"], amount, own["unit"], own["kcal"] * amount / per)
+        else:
+            factor = amount if unit == "piece" else amount / 100
+            v = lambda c: None if pd.isna(row[c]) else float(row[c]) * factor
+            log_food(d, row["name"], amount, row.unit, v("energy_kcal"), v("protein_g"),
+                     v("fat_g"), v("carbohydrate_g"))
+        return back(d)
+
+    @app.post("/food/custom")
+    @login_required
+    def add_custom():
+        """أكلة مش موجودة: تتسجل وتتحفظ للمستخدم ده بس."""
+        d = parse_date(request.form.get("date"))
+        name = request.form.get("name", "").strip()[:80]
+        try:
+            if not name:
+                raise ValueError("اكتب اسم الأكلة")
+            kcal = number("kcal", 0, 5000)
+            grams = number("grams", 1, 3000) if request.form.get("grams", "").strip() else None
+        except ValueError as e:
+            flash(str(e))
+            return back(d)
+        unit = "g" if grams else "serving"
+        stored = kcal * 100 / grams if grams else kcal
+        con = db.get()
+        old = con.execute("SELECT id FROM custom_foods WHERE user_id=? AND name=?",
+                          (g.user["id"], name)).fetchone()
+        if old:
+            con.execute("UPDATE custom_foods SET kcal=?, unit=? WHERE id=?", (stored, unit, old["id"]))
+        else:
+            con.execute("INSERT INTO custom_foods(user_id,name,kcal,unit) VALUES(?,?,?,?)",
+                        (g.user["id"], name, stored, unit))
+        log_food(d, name, grams or 1, unit, kcal)
+        return back(d)
+
+    @app.post("/food/again/<int:item>")
+    @login_required
+    def again(item):
+        d = parse_date(request.form.get("date"))
+        r = db.get().execute("SELECT * FROM foods_log WHERE id=? AND user_id=?",
+                             (item, g.user["id"])).fetchone()
+        if not r:
+            abort(404)
+        log_food(d, r["name"], r["amount"], r["unit"], r["kcal"], r["protein"], r["fat"], r["carbs"])
+        return back(d)
+
+    @app.post("/meal/save")
+    @login_required
+    def save_meal():
+        d = parse_date(request.form.get("date"))
+        name = request.form.get("name", "").strip()[:60]
+        chosen = set(request.form.getlist("item"))
+        con = db.get()
+        items = [r for r in con.execute(
+            "SELECT * FROM foods_log WHERE user_id=? AND date=? ORDER BY id",
+            (g.user["id"], d.isoformat())) if str(r["id"]) in chosen]
+        if not name or not items:
+            flash("اكتب اسم الوجبة واختار صنف واحد على الأقل")
+            return back(d)
+        con.execute("DELETE FROM meals WHERE user_id=? AND name=?", (g.user["id"], name))
+        meal = con.execute("INSERT INTO meals(user_id,name) VALUES(?,?)",
+                           (g.user["id"], name)).lastrowid
+        for r in items:
+            con.execute("INSERT INTO meal_items(meal_id,name,amount,unit,kcal,protein,fat,carbs)"
+                        " VALUES(?,?,?,?,?,?,?,?)",
+                        (meal, *(r[k] for k in ("name", "amount", "unit", "kcal", "protein", "fat", "carbs"))))
+        con.commit()
+        flash(f"اتحفظت وجبة: {name}")
+        return back(d)
+
+    @app.post("/meal/add/<int:meal>")
+    @login_required
+    def add_meal(meal):
+        d = parse_date(request.form.get("date"))
+        con = db.get()
+        row = con.execute("SELECT * FROM meals WHERE id=? AND user_id=?",
+                          (meal, g.user["id"])).fetchone()
+        if not row:
+            abort(404)
+        con.execute(
+            "INSERT INTO foods_log(user_id,date,name,amount,unit,kcal,protein,fat,carbs)"
+            " SELECT ?,?,name,amount,unit,kcal,protein,fat,carbs FROM meal_items"
+            " WHERE meal_id=? ORDER BY id", (g.user["id"], d.isoformat(), meal))
+        con.commit()
+        flash(f"اتضافت وجبة: {row['name']}")
+        return back(d)
+
+    @app.post("/plan/apply")
+    @login_required
+    def apply_plan():
+        # الرقم بيتحسب هنا تاني، مش بيتاخد من الفورم
+        info = insights.actual_burn(finished_days(), g.user, MIN_KCAL[g.user["sex"]])
+        if not info["ready"] or not info["reliable"]:
+            flash("البيانات الحالية ما تكفيش لتعديل الخطة")
+        else:
+            db.get().execute("UPDATE users SET kcal_target=? WHERE id=?",
+                             (info["target"], g.user["id"]))
+            db.get().commit()
+            flash(f"اتحدثت خطتك: {info['target']} سعر في اليوم")
+        return redirect(url_for("statistics"))
+
+    @app.post("/water")
+    @login_required
+    def add_water():
+        d = parse_date(request.form.get("date"))
+        try:
+            ml_ = number("ml", 1, 3000, int)
+        except ValueError as e:
+            flash(str(e))
+        else:
+            db.get().execute("INSERT INTO water_log(user_id,date,ml) VALUES(?,?,?)",
+                             (g.user["id"], d.isoformat(), ml_))
+            db.get().commit()
+        return back(d)
+
+    @app.post("/exercise")
+    @login_required
+    def add_exercise():
+        d = parse_date(request.form.get("date"))
+        name = request.form.get("name", "")
+        if name not in MET and name not in REP_EXERCISES:
+            abort(400)
+        unit = "rep" if name in REP_EXERCISES else "min"
+        try:
+            amount = number("amount", 1, 2000 if unit == "rep" else 360)
+        except ValueError as e:
+            flash(str(e))
+        else:
+            db.get().execute(
+                "INSERT INTO exercise_log(user_id,date,name,amount,unit) VALUES(?,?,?,?,?)",
+                (g.user["id"], d.isoformat(), name, amount, unit))
+            db.get().commit()
+        return back(d)
+
+    @app.post("/day")
+    @login_required
+    def save_day():
+        d = parse_date(request.form.get("date"))
+        try:
+            weight = number("weight", 35, 250) if request.form.get("weight") else None
+            steps = number("steps", 0, 80000, int) if request.form.get("steps") else None
+        except ValueError as e:
+            flash(str(e))
+            return back(d)
+        done = 1 if request.form.get("food_done") else 0
+        db.get().execute(
+            "INSERT INTO days(user_id,date,weight,steps,food_done) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(user_id,date) DO UPDATE SET weight=excluded.weight,"
+            "steps=excluded.steps,food_done=excluded.food_done",
+            (g.user["id"], d.isoformat(), weight, steps, done))
+        db.get().commit()
+        flash("اتحفظ")
+        return back(d)
+
+    @app.post("/delete/<kind>/<int:item>")
+    @login_required
+    def delete(kind, item):
+        table = {"food": "foods_log", "water": "water_log", "exercise": "exercise_log",
+                 "custom": "custom_foods", "meal": "meals"}.get(kind)
+        if not table:
+            abort(404)
+        cur = db.get().execute(f"DELETE FROM {table} WHERE id=? AND user_id=?", (item, g.user["id"]))
+        db.get().commit()
+        if not cur.rowcount:
+            abort(404)
+        return back(parse_date(request.form.get("date")))
+
+    @app.route("/stats")
+    @login_required
+    def statistics():
+        h = finished_days()
+        week, month = stats.summary(h, g.user, 7), stats.summary(h, g.user, 30)
+        prediction = forecast(h)
+        extra = dict(
+            report=insights.weekly_report(h, g.user), goal=insights.goal_progress(h, g.user),
+            actual=insights.actual_burn(h, g.user, MIN_KCAL[g.user["sex"]]),
+            accuracy=insights.accuracy(g.user))
+        chart = []
+        if not h.empty:
+            for _, r in h.iloc[-30:].iterrows():
+                chart.append(dict(
+                    date=r.date[5:], food=None if pd.isna(r.food) else round(r.food),
+                    weight=None if pd.isna(r.weight) else round(r.weight, 1),
+                    water=int(r.water), steps=None if pd.isna(r.steps) else int(r.steps),
+                    trained=bool(r.trained),
+                    status=None if pd.isna(r.food) else
+                    stats.kcal_status(r.food, g.user["kcal_target"])))
+        low, high = stats.kcal_range(g.user["kcal_target"])
+        return render_template("stats.html", **extra, low=low, high=high, week=week, month=month, p=prediction, chart=chart,
+                               streak=0 if h.empty else stats.streak(h))
+
+    return app
+
+
+if __name__ == "__main__":
+    create_app().run(debug=os.environ.get("FLASK_DEBUG") == "1", port=5000)

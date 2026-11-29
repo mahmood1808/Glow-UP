@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% macro hidden() %}<input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="date" value="{{ d.isoformat() }}">{% endmacro %}
+{% macro remove(kind, id) %}<form method="post" action="{{ url_for('delete', kind=kind, item=id) }}">{{ hidden() }}<button class="ghost danger" aria-label="حذف">{{ icon("trash") }}</button></form>{% endmacro %}
+{% block content %}
+{% set target = g.user.kcal_target %}
+{% set eaten = totals.kcal|round|int %}
+{% set steps = day.steps if day and day.steps is not none else 0 %}
+<div class="pagehead">
+  <div><h1>{{ "يومك النهارده" if is_today else "سجل يوم سابق" }}</h1>
+    <p class="datebar"><a href="?date={{ prev }}">اليوم السابق</a><bdi>{{ d }}</bdi>{% if not is_today %}<a href="?date={{ next }}">اليوم التالي</a>{% endif %}</p></div>
+  {% if score %}<p class="streak">{{ icon("flame") }}<b>{{ score.streak }}</b><span>يوم ورا بعض</span></p>{% endif %}
+</div>
+
+{% set scale = [target * 1.5, eaten * 1.05]|max %}
+<section class="panel budget {{ 'open' if eaten < kcal_low and not (day and day.food_done) else status }}">
+  <div class="budget-head">
+    <p><b>{{ eaten }}</b><span>سعر أكلته</span></p>
+    <p class="verdict">{% if eaten < kcal_low %}{% if day and day.food_done %}{{ "قريب من النطاق" if status == "near" else "أقل من النطاق، ما تقللش عن احتياجك" }}{% else %}فاضل {{ kcal_low - eaten }} سعر وتدخل النطاق{% endif %}{% elif eaten <= kcal_high %}داخل النطاق، يومك مظبوط{% elif status == "near" %}زيادة بسيطة، محسوب نص يوم{% else %}أعلى من النطاق، بكرة يوم جديد{% endif %}</p>
+  </div>
+  <div class="gauge" role="img" aria-label="أكلت {{ eaten }} سعر، والنطاق من {{ kcal_low }} إلى {{ kcal_high }}">
+    <i class="zone" style="inset-inline-start:{{ 100 * kcal_low / scale }}%;width:{{ 100 * (kcal_high - kcal_low) / scale }}%"></i>
+    <i class="fill" style="width:{{ 100 * eaten / scale }}%"></i>
+  </div>
+  <p class="range">النطاق المناسب من <b>{{ kcal_low }}</b> إلى <b>{{ kcal_high }}</b> سعر، وهدفك {{ target }}</p>
+  <div class="meters3">
+    <div>{{ icon("drop") }}<span>المية</span><b>{{ water_total }}<small> من {{ g.user.water_target }} مل</small></b><progress max="{{ g.user.water_target }}" value="{{ water_total }}"></progress></div>
+    <div>{{ icon("steps") }}<span>الخطوات</span><b>{{ steps }}<small> من {{ g.user.steps_target }}</small></b><progress max="{{ g.user.steps_target }}" value="{{ steps }}"></progress></div>
+    <div>{{ icon("dumbbell") }}<span>التمرين</span><b>{{ "اتمرنت" if exercises else "لسه" }}<small> {{ exercises|length }} تمرين</small></b><progress max="1" value="{{ 1 if exercises else 0 }}"></progress></div>
+  </div>
+  {% if burn %}<p class="burn">الحرق التقديري لليوم {{ burn|round|int }} سعر</p>{% endif %}
+</section>
+
+{% if is_today and not (day and day.food_done) %}
+<div class="note remind">{{ icon("bell") }}<span>{% if not food %}أكلت إيه النهارده؟ سجله عشان نعرف أخدت كام سعر.{% else %}لما تخلص أكل النهارده علّم على "سجلت كل أكلي".{% endif %}</span><button type="button" id="notify" class="link">فعّل التذكير</button></div>
+{% endif %}
+
+<div class="columns">
+<section class="panel">
+  <h2>سجل أكلك</h2>
+  <label class="search">{{ icon("search") }}<input id="food-search" type="search" placeholder="دور على أكلة" aria-label="دور على أكلة" autocomplete="off"></label>
+  <div class="groups">
+    {% for name, ic, count in categories %}<button type="button" data-cat="{{ name }}" aria-pressed="false">{{ icon(ic) }}<span>{{ name }}</span><small>{{ mine|length if name == "أكلاتي" else count }}</small></button>{% endfor %}
+  </div>
+  <form method="post" action="{{ url_for('add_food') }}" class="row picker" id="picker" hidden>
+    {{ hidden() }}<input type="hidden" name="food_id" id="food-id">
+    <strong id="picked"></strong>
+    <input type="number" name="amount" id="amount" step="any" aria-label="الكمية" required>
+    <span id="preview"></span><button>ضيف للأكل</button>
+  </form>
+  <ul id="results"></ul>
+
+  <details><summary>{{ icon("plus") }}ضيف أكلة مش موجودة</summary>
+    <form method="post" action="{{ url_for('add_custom') }}" class="grid">
+      {{ hidden() }}
+      <label>اسم الأكلة <input name="name" maxlength="80" required></label>
+      <label>سعرات الكمية اللي أكلتها <input type="number" name="kcal" min="0" max="5000" step="any" required></label>
+      <label>الكمية بالجرام (اختياري) <input type="number" name="grams" min="1" max="3000" step="any"></label>
+      <button class="wide">سجلها واحفظها</button>
+    </form>
+  </details>
+  {% if mine %}<details><summary>{{ icon("bookmark") }}أكلاتك المحفوظة ({{ mine|length }})</summary>
+    <ul class="log">{% for r in mine %}<li><span>{{ r.name }}<small>{{ r.kcal|round|int }} سعر {{ "للحصة" if r.unit=="serving" else "لكل 100 جم" }}</small></span>{{ remove('custom', r.id) }}</li>{% endfor %}</ul></details>{% endif %}
+
+  {% if meals %}<h3>وجباتك المحفوظة</h3><ul class="log">{% for m in meals %}
+    <li><span>{{ m.name }}<small>{{ m.n }} أصناف، {{ m.kcal|round|int }} سعر</small></span>
+      <form method="post" action="{{ url_for('add_meal', meal=m.id) }}">{{ hidden() }}<button class="soft">{{ icon("plus") }}سجلها</button></form>{{ remove('meal', m.id) }}</li>{% endfor %}</ul>{% endif %}
+
+  {% if recent %}<h3>كررت حاجة؟</h3><div class="again">{% for r in recent %}
+    <form method="post" action="{{ url_for('again', item=r.id) }}">{{ hidden() }}<button>{{ icon("plus") }}{{ r.name }}<small>{{ r.kcal|round|int }}</small></button></form>{% endfor %}</div>{% endif %}
+
+  <h3>أكلك في اليوم ده</h3>
+  <ul class="log">{% for r in food %}<li><span>{{ r.name }}<small>{{ "%g"|format(r.amount) }} {{ {"ml": "مل", "g": "جم", "piece": "واحدة"}.get(r.unit, "حصة") }}</small></span><b>{{ r.kcal|round|int }}</b>{{ remove('food', r.id) }}</li>{% else %}<li class="empty">ابدأ بأول وجبة: دور عليها أو اختار مجموعة.</li>{% endfor %}</ul>
+  {% if food %}<details><summary>{{ icon("bookmark") }}احفظ من أكل اليوم كوجبة</summary>
+    <form method="post" action="{{ url_for('save_meal') }}" class="stack">
+      {{ hidden() }}
+      <label>اسم الوجبة <input name="name" maxlength="60" placeholder="مثلًا: فطاري" required></label>
+      <div>{% for r in food %}<label class="check"><input type="checkbox" name="item" value="{{ r.id }}" checked> {{ r.name }} ({{ r.kcal|round|int }} سعر)</label>{% endfor %}</div>
+      <button>احفظ الوجبة</button>
+    </form></details>{% endif %}
+  {% if totals.protein + totals.fat + totals.carbs %}
+  <div class="macros"><i style="flex:{{ totals.protein }}"></i><i style="flex:{{ totals.carbs }}"></i><i style="flex:{{ totals.fat }}"></i></div>
+  <div class="legend"><span class="k1">بروتين {{ totals.protein|round|int }} جم</span><span class="k2">كارب {{ totals.carbs|round|int }} جم</span><span class="k3">دهون {{ totals.fat|round|int }} جم</span></div>
+  {% if partial %}<p class="muted">بعض الأصناف (زي البيض والعيش وأكلاتك المضافة) ناقصها بيانات البروتين أو الدهون أو الكارب.</p>{% endif %}
+  {% endif %}
+</section>
+
+<div class="stackcol">
+<section class="panel">
+  <h2>المية</h2>
+  <div class="row">
+    {% for ml, label in ((250, "كوباية 250"), (500, "إزازة 500")) %}<form method="post" action="{{ url_for('add_water') }}">{{ hidden() }}<input type="hidden" name="ml" value="{{ ml }}"><button class="soft">{{ icon("plus") }}{{ label }}</button></form>{% endfor %}
+  </div>
+  <form method="post" action="{{ url_for('add_water') }}" class="row">{{ hidden() }}<input type="number" name="ml" min="1" max="3000" placeholder="كمية تانية بالمل" aria-label="كمية المية بالمل" required><button>ضيف</button></form>
+  <ul class="log">{% for r in water %}<li><span>{{ r.ml }} مل</span>{{ remove('water', r.id) }}</li>{% endfor %}</ul>
+</section>
+
+<section class="panel">
+  <h2>التمارين</h2>
+  <form method="post" action="{{ url_for('add_exercise') }}" class="row">
+    {{ hidden() }}
+    <select name="name" aria-label="التمرين">
+      <optgroup label="بالدقايق">{% for n in met %}<option>{{ n }}</option>{% endfor %}</optgroup>
+      <optgroup label="بالعدّة">{% for n in rep_ex %}<option>{{ n }}</option>{% endfor %}</optgroup>
+    </select>
+    <input type="number" name="amount" min="1" placeholder="دقايق أو عدد" aria-label="دقايق أو عدد" required><button>ضيف</button>
+  </form>
+  <ul class="log">{% for r in exercises %}<li><span>{{ r.name }}<small>{{ r.amount|int }} {{ "عدّة" if r.unit=="rep" else "دقيقة" }}، حرق حوالي {{ r.kcal|round|int }} سعر</small></span>{{ remove('exercise', r.id) }}</li>{% endfor %}</ul>
+</section>
+
+<section class="panel">
+  <h2>الوزن والخطوات</h2>
+  <form method="post" action="{{ url_for('save_day') }}" class="grid">
+    {{ hidden() }}
+    <label>الوزن الصبح (كجم) <input type="number" step="0.1" name="weight" value="{{ day.weight if day and day.weight is not none else '' }}"></label>
+    <label>الخطوات <input type="number" name="steps" value="{{ day.steps if day and day.steps is not none else '' }}"><small>من غير خطوات المشي أو الجري اللي سجلته كتمرين</small></label>
+    <label class="check wide"><input type="checkbox" name="food_done" {{ 'checked' if day and day.food_done }}> سجلت كل أكلي لليوم ده</label>
+    <button class="wide">احفظ اليوم</button>
+  </form>
+</section>
+
+{% if score %}<section class="panel"><h2>إنجازاتك</h2><ul class="badges">
+  {% for ic, name, got in score.badges %}<li class="{{ 'got' if got }}">{{ icon(ic) }}<span>{{ name }}</span><small>{{ "اتحقق" if got else "لسه" }}</small></li>{% endfor %}
+</ul></section>{% endif %}
+</div>
+</div>
+{% endblock %}

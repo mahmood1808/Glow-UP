@@ -1,0 +1,39 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+android {
+    namespace "com.glowup.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.glowup.app"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+        ndk {
+            // arm64: الموبايلات الحديثة، x86_64: المحاكي
+            abiFilters "arm64-v8a", "x86_64"
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+        pip {
+            // ناخد نسخ جاهزة لأندرويد بدل ما pip يحاول يبني من المصدر
+            options "--only-binary", "numpy,pandas"
+            install "flask"
+            install "numpy"
+            install "pandas"
+            install "tzdata"
+        }
+    }
+}
