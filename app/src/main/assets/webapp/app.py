@@ -16,6 +16,7 @@ import db
 import insights
 import ml
 import phone
+import reminders
 import stats
 from fitness_calc import MET, REP_EXERCISES, bmr, exercise_kcal, load_foods, reps_kcal
 
@@ -24,10 +25,14 @@ BASE = Path(__file__).parent
 DATA = Path(os.environ.get("GLOWUP_DATA") or BASE / "instance")
 ANDROID = bool(os.environ.get("GLOWUP_ANDROID"))
 MINE = "أكلاتي"
-ICONS = {"مشروبات": "cup", "شوكولاتات": "chocolate", "بسكويت": "cookie", "شيبسي": "chips",
+ICONS = {"مشروبات ساخنة": "mug", "عصائر": "juice", "إضافات": "spoon", "مشروبات": "cup", "شوكولاتات": "chocolate", "بسكويت": "cookie", "شيبسي": "chips",
          "حبوب": "bowl", "بقوليات": "bean", "لحوم": "meat", "أسماك": "fish",
          "خضار ومحاشي": "pot", "ساندوتشات": "sandwich", "حلويات": "cake", "خضروات": "carrot",
          "فواكه": "apple", "جبن": "cheese", "بيض": "egg", "عيش": "bread", MINE: "bookmark"}
+# المجاميع اللي ينفع يتضاف عليها تحلية، وأنواع التحلية (بالمعلقة الصغيرة)
+SWEETENABLE = ("مشروبات ساخنة", "عصائر")
+SWEETENERS = {"sugar": ("سكر", "سكر أبيض (معلقة صغيرة)"),
+              "honey": ("عسل نحل", "عسل نحل طبيعي (معلقة صغيرة)")}
 GOALS = {"lose": ("تخسيس", -400), "keep": ("تثبيت", 0), "gain": ("زيادة", 300)}
 MIN_KCAL = {"male": 1500, "female": 1200}
 
@@ -86,6 +91,8 @@ def create_app(test_config=None):
                    int((foods.category == c).sum()))
                   for c in [MINE, *foods.category.unique()]]
     model = ml.load()
+    sweeteners = {key: {"label": label, "kcal": float(foods[foods.name == name].energy_kcal.iloc[0])}
+                  for key, (label, name) in SWEETENERS.items()}
 
     def set_active(value):
         """التنبيه بيتحسب لصاحب الحساب المفتوح على الموبايل."""
@@ -260,7 +267,7 @@ def create_app(test_config=None):
         if not h.empty:
             score = dict(streak=stats.streak(h), badges=stats.badges(h, g.user))
         return render_template(
-            "today.html", meals=meals, kcal_low=stats.kcal_range(g.user["kcal_target"])[0],
+            "today.html", sweeteners=sweeteners, meals=meals, kcal_low=stats.kcal_range(g.user["kcal_target"])[0],
             kcal_high=stats.kcal_range(g.user["kcal_target"])[1],
             status=stats.kcal_status(sum(r["kcal"] or 0 for r in food), g.user["kcal_target"]),
             categories=categories, recent=recent, mine=mine, score=score, d=d, prev=d - timedelta(1), next=d + timedelta(1),
@@ -291,16 +298,40 @@ def create_app(test_config=None):
             late = ~search_names[mask].str.startswith(" ".join(words))
             found = found.assign(late=late).sort_values(["late", "name"])
             result += [dict(id=str(i), name=r["name"], kcal=float(r.energy_kcal), unit=r.unit,
-                            mine=False) for i, r in found.iterrows()]
+                            mine=False, sweet=r.category.startswith(SWEETENABLE))
+                       for i, r in found.iterrows()]
         return jsonify(result[:80])
 
-    def log_food(d, name, amount, unit, kcal, protein=None, fat=None, carbs=None):
-        db.get().execute(
-            "INSERT INTO foods_log(user_id,date,name,amount,unit,kcal,protein,fat,carbs)"
-            " VALUES(?,?,?,?,?,?,?,?,?)",
-            (g.user["id"], d.isoformat(), name, amount, unit, kcal, protein, fat, carbs))
+    def log_food(d, *items):
+        """كل صنف: (الاسم، الكمية، الوحدة، سعرات، بروتين، دهون، كارب)."""
+        for name, amount, unit, kcal, *macros in items:
+            macros = (*macros, None, None, None)[:3]
+            db.get().execute(
+                "INSERT INTO foods_log(user_id,date,name,amount,unit,kcal,protein,fat,carbs)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (g.user["id"], d.isoformat(), name, amount, unit, kcal, *macros))
         db.get().commit()
-        flash(f"اتضاف: {name} ({round(kcal)} سعر)")
+        names = " + ".join(item[0] for item in items)
+        flash(f"اتضاف: {names} ({round(sum(item[3] for item in items))} سعر)")
+
+    def table_food(row, amount):
+        factor = amount if row.unit in ("piece", "spoon") else amount / 100
+        v = lambda c: None if pd.isna(row[c]) else float(row[c]) * factor
+        return (row["name"], amount, row.unit, v("energy_kcal"), v("protein_g"),
+                v("fat_g"), v("carbohydrate_g"))
+
+    def sweetener(row):
+        """صف التحلية المطلوبة مع المشروب، أو None. ValueError لو العدد غلط."""
+        if not row.category.startswith(SWEETENABLE) or not request.form.get("spoons"):
+            return None
+        spoons = number("spoons", 0, 10)
+        if not spoons:
+            return None
+        kind = request.form.get("sweet")
+        if kind not in SWEETENERS:
+            raise ValueError("اختار نوع التحلية")
+        match = foods[foods.name == SWEETENERS[kind][1]]
+        return table_food(match.iloc[0], spoons)
 
     @app.post("/food")
     @login_required
@@ -319,20 +350,18 @@ def create_app(test_config=None):
             flash("اختار الأكلة من القايمة")
             return back(d)
         unit = own["unit"] if own else row.unit
-        low, high = {"serving": (0.25, 50), "piece": (0.5, 30)}.get(unit, (1, 3000))
+        low, high = {"serving": (0.25, 50), "piece": (0.5, 30), "spoon": (0.5, 30)}.get(unit, (1, 3000))
         try:
             amount = number("amount", low, high)
+            extra = None if own else sweetener(row)
         except ValueError as e:
             flash(str(e))
             return back(d)
         if own:
             per = 1 if own["unit"] == "serving" else 100
-            log_food(d, own["name"], amount, own["unit"], own["kcal"] * amount / per)
+            log_food(d, (own["name"], amount, own["unit"], own["kcal"] * amount / per))
         else:
-            factor = amount if unit == "piece" else amount / 100
-            v = lambda c: None if pd.isna(row[c]) else float(row[c]) * factor
-            log_food(d, row["name"], amount, row.unit, v("energy_kcal"), v("protein_g"),
-                     v("fat_g"), v("carbohydrate_g"))
+            log_food(d, table_food(row, amount), *([extra] if extra else []))
         return back(d)
 
     @app.post("/food/custom")
@@ -359,7 +388,7 @@ def create_app(test_config=None):
         else:
             con.execute("INSERT INTO custom_foods(user_id,name,kcal,unit) VALUES(?,?,?,?)",
                         (g.user["id"], name, stored, unit))
-        log_food(d, name, grams or 1, unit, kcal)
+        log_food(d, (name, grams or 1, unit, kcal))
         return back(d)
 
     @app.post("/food/again/<int:item>")
@@ -370,7 +399,7 @@ def create_app(test_config=None):
                              (item, g.user["id"])).fetchone()
         if not r:
             abort(404)
-        log_food(d, r["name"], r["amount"], r["unit"], r["kcal"], r["protein"], r["fat"], r["carbs"])
+        log_food(d, tuple(r[k] for k in ("name", "amount", "unit", "kcal", "protein", "fat", "carbs")))
         return back(d)
 
     @app.post("/meal/save")
@@ -427,6 +456,13 @@ def create_app(test_config=None):
             db.get().commit()
             flash(f"اتحدثت خطتك: {info['target']} سعر في اليوم")
         return redirect(url_for("statistics"))
+
+    @app.get("/api/reminder")
+    @login_required
+    def api_reminder():
+        """التنبيه الذكي للمتصفح: نفس قواعد تطبيق الموبايل."""
+        steps = phone.read(Path(app.config["STEPS_FILE"])) if app.config["ANDROID"] else {}
+        return jsonify(reminders.build(db.get(), g.user, date.today(), steps))
 
     @app.post("/water")
     @login_required

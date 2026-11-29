@@ -46,6 +46,16 @@
     {{ hidden() }}<input type="hidden" name="food_id" id="food-id">
     <strong id="picked"></strong>
     <input type="number" name="amount" id="amount" step="any" aria-label="الكمية" required>
+    <fieldset class="sweet" id="sweet" hidden>
+      <legend>التحلية بالمعلقة الصغيرة</legend>
+      <div class="segmented">{% for key, s in sweeteners.items() %}<label><input type="radio" name="sweet" value="{{ key }}" data-kcal="{{ s.kcal }}" {{ 'checked' if loop.first }}><span>{{ s.label }}</span></label>{% endfor %}</div>
+      <div class="stepper">
+        <button type="button" class="soft" data-step="-0.5" aria-label="قلل المعالق">−</button>
+        <input type="number" name="spoons" id="spoons" value="0" min="0" max="10" step="0.5" inputmode="decimal" aria-label="عدد المعالق">
+        <button type="button" class="soft" data-step="0.5" aria-label="زود المعالق">+</button>
+        <small>صفر يعني سادة</small>
+      </div>
+    </fieldset>
     <span id="preview"></span><button>ضيف للأكل</button>
   </form>
   <ul id="results"></ul>
@@ -70,7 +80,7 @@
     <form method="post" action="{{ url_for('again', item=r.id) }}">{{ hidden() }}<button>{{ icon("plus") }}{{ r.name }}<small>{{ r.kcal|round|int }}</small></button></form>{% endfor %}</div>{% endif %}
 
   <h3>أكلك في اليوم ده</h3>
-  <ul class="log">{% for r in food %}<li><span>{{ r.name }}<small>{{ "%g"|format(r.amount) }} {{ {"ml": "مل", "g": "جم", "piece": "واحدة"}.get(r.unit, "حصة") }}</small></span><b>{{ r.kcal|round|int }}</b>{{ remove('food', r.id) }}</li>{% else %}<li class="empty">ابدأ بأول وجبة: دور عليها أو اختار مجموعة.</li>{% endfor %}</ul>
+  <ul class="log">{% for r in food %}<li><span>{{ r.name }}<small>{{ "%g"|format(r.amount) }} {{ {"ml": "مل", "g": "جم", "piece": "واحدة", "spoon": "معلقة صغيرة"}.get(r.unit, "حصة") }}</small></span><b>{{ r.kcal|round|int }}</b>{{ remove('food', r.id) }}</li>{% else %}<li class="empty">ابدأ بأول وجبة: دور عليها أو اختار مجموعة.</li>{% endfor %}</ul>
   {% if food %}<details><summary>{{ icon("bookmark") }}احفظ من أكل اليوم كوجبة</summary>
     <form method="post" action="{{ url_for('save_meal') }}" class="stack">
       {{ hidden() }}

@@ -6,19 +6,106 @@ document.getElementById("theme").onclick = () => {
   try { localStorage.setItem("theme", root.dataset.theme); } catch (e) {}
 };
 
+// قوايم الاختيار بشكل التطبيق بدل قايمة النظام. الـ select الأصلي بيفضل هو اللي بيتبعت
+if (window.HTMLDialogElement) document.querySelectorAll("select").forEach(select => {
+  const label = select.closest("label");
+  const title = select.getAttribute("aria-label") || (label ? label.firstChild.textContent.trim() : "اختار");
+  const trigger = document.createElement("button"), value = document.createElement("span");
+  trigger.type = "button";
+  trigger.className = "select";
+  trigger.setAttribute("aria-haspopup", "dialog");
+  const refresh = () => {
+    value.textContent = select.selectedOptions[0].textContent;
+    trigger.setAttribute("aria-label", `${title}: ${value.textContent}`);
+  };
+  trigger.append(value);
+  trigger.insertAdjacentHTML("beforeend", '<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>');
+  select.before(trigger);
+  select.classList.add("native-select");
+  select.tabIndex = -1;
+  select.setAttribute("aria-hidden", "true");
+  select.addEventListener("change", refresh);
+  refresh();
+  trigger.onclick = () => {
+    const sheet = document.createElement("dialog"), head = document.createElement("div");
+    const heading = document.createElement("h2"), close = document.createElement("button");
+    const body = document.createElement("div");
+    sheet.className = "sheet";
+    head.className = "sheet-head";
+    body.className = "sheet-list";
+    heading.textContent = title;
+    close.type = "button";
+    close.className = "link";
+    close.textContent = "إغلاق";
+    close.onclick = () => sheet.close();
+    head.append(heading, close);
+    let group = null;
+    [...select.options].forEach(option => {
+      const parent = option.parentElement;
+      if (parent.tagName === "OPTGROUP" && parent !== group) {
+        group = parent;
+        const h = document.createElement("h3");
+        h.textContent = parent.label;
+        body.append(h);
+      }
+      const item = document.createElement("button"), text = document.createElement("span");
+      item.type = "button";
+      text.textContent = option.textContent;
+      item.setAttribute("aria-pressed", option.selected);
+      item.append(text);
+      item.insertAdjacentHTML("beforeend", '<svg class="ic" aria-hidden="true"><use href="#i-tick"/></svg>');
+      item.onclick = () => {
+        select.value = option.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        sheet.close();
+      };
+      body.append(item);
+    });
+    sheet.append(head, body);
+    // ضغطة على الخلفية تقفل
+    sheet.onclick = e => { if (e.target === sheet) sheet.close(); };
+    sheet.onclose = () => { sheet.remove(); trigger.focus({ preventScroll: true }); };
+    document.body.append(sheet);
+    sheet.showModal();
+    const current = body.querySelector("[aria-pressed=true]");
+    if (current) { current.focus({ preventScroll: true }); current.scrollIntoView({ block: "nearest" }); }
+  };
+});
+
+// خانة الكمية في التمارين بتقول المطلوب
+const exercise = document.querySelector("select[name=name]");
+if (exercise) {
+  const field = exercise.form.querySelector("[name=amount]");
+  const hint = () => field.placeholder = exercise.selectedOptions[0].parentElement.label === "بالعدّة" ? "كام عدّة؟" : "كام دقيقة؟";
+  exercise.addEventListener("change", hint);
+  hint();
+}
+
 // الأكل: مجاميع + بحث
 const box = document.getElementById("food-search");
 if (box) {
   const list = document.getElementById("results"), amount = document.getElementById("amount");
   const picker = document.getElementById("picker"), chips = [...document.querySelectorAll("[data-cat]")];
   let picked, timer, cat = "", latest = 0;
-  const counted = f => f.unit === "serving" || f.unit === "piece";
-  const per = f => f.unit === "serving" ? "للحصة" : f.unit === "piece" ? "للواحدة" : "لكل 100 " + (f.unit === "ml" ? "مل" : "جم");
+  const counted = f => ["serving", "piece", "spoon"].includes(f.unit);
+  const per = f => ({ serving: "للحصة", piece: "للواحدة", spoon: "للمعلقة", ml: "لكل 100 مل" })[f.unit] || "لكل 100 جم";
+  const sweet = document.getElementById("sweet"), spoons = document.getElementById("spoons");
   const preview = () => {
-    document.getElementById("preview").textContent = picked && amount.value
-      ? Math.round(picked.kcal * amount.value / (counted(picked) ? 1 : 100)) + " سعر" : "";
+    let text = "";
+    if (picked && amount.value) {
+      const drink = picked.kcal * amount.value / (counted(picked) ? 1 : 100);
+      const chosen = sweet.querySelector("input[type=radio]:checked");
+      const extra = picked.sweet ? chosen.dataset.kcal * (Number(spoons.value) || 0) : 0;
+      text = Math.round(drink + extra) + " سعر" + (extra ? `، منهم ${Math.round(extra)} تحلية` : "");
+    }
+    document.getElementById("preview").textContent = text;
   };
   amount.addEventListener("input", preview);
+  sweet.addEventListener("input", preview);
+  sweet.querySelectorAll("[data-step]").forEach(b => b.onclick = () => {
+    spoons.value = Math.min(10, Math.max(0, (Number(spoons.value) || 0) + Number(b.dataset.step)));
+    preview();
+  });
   const search = async () => {
     const mine = ++latest;
     if (!box.value.trim() && !cat) { list.replaceChildren(); return; }
@@ -37,7 +124,9 @@ if (box) {
         document.getElementById("food-id").value = f.id;
         document.getElementById("picked").textContent = f.name;
         amount.value = counted(f) ? 1 : "";
-        amount.placeholder = { g: "كام جرام؟", ml: "كام ملّي؟", serving: "كام حصة؟", piece: "كام واحدة؟" }[f.unit];
+        amount.placeholder = { g: "كام جرام؟", ml: "كام ملّي؟", serving: "كام حصة؟", piece: "كام واحدة؟", spoon: "كام معلقة صغيرة؟" }[f.unit];
+        sweet.hidden = !f.sweet;
+        spoons.value = 0;
         picker.hidden = false; preview(); amount.focus();
         picker.scrollIntoView({ block: "nearest" });
       };
@@ -92,8 +181,28 @@ if (window.AndroidApp) document.querySelectorAll("form[data-save]").forEach(form
   else location.reload();
 });
 
+// التنبيه الذكي في المتصفح: السيرفر بيقول الناقص
+const smartReminder = async () => {
+  const res = await fetch("/api/reminder");
+  return res.ok && !res.redirected ? res.json() : null;
+};
+const popup = message => {
+  if (!("Notification" in window) || Notification.permission !== "granted") return false;
+  try { new Notification(message.title, { body: message.lines.join("\n") }); } catch (e) { return false; }
+  return true;
+};
 const tryReminder = document.getElementById("test-reminder");
-if (tryReminder && window.AndroidApp) tryReminder.onclick = () => window.AndroidApp.testReminder();
+if (tryReminder) tryReminder.onclick = async () => {
+  if (window.AndroidApp) { window.AndroidApp.testReminder(); return; }
+  if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
+  const out = document.getElementById("reminder-preview"), message = await smartReminder();
+  if (!message) out.textContent = "مقدرناش نجيب التنبيه، حدث الصفحة";
+  else if (!message.lines.length) out.textContent = "مفيش حاجة ناقصة، فمفيش تنبيه";
+  else {
+    const shown = popup(message);
+    out.textContent = [shown ? message.title : message.title + " (إشعارات المتصفح مش متفعلة)", ...message.lines].join("\n");
+  }
+};
 
 if (notify) notify.onclick = async () => {
   if (!("Notification" in window)) { notify.textContent = "المتصفح مش بيدعم الإشعارات"; return; }
@@ -101,12 +210,14 @@ if (notify) notify.onclick = async () => {
   notify.textContent = ok === "granted" ? "الإشعار متفعل" : "الإشعار مرفوض";
 };
 const at = document.body.dataset.reminder;
-if (at && !window.AndroidApp && "Notification" in window) setInterval(() => {
+if (at && !window.AndroidApp && "Notification" in window) setInterval(async () => {
   const now = new Date(), day = now.toDateString();
   const hm = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
   let last; try { last = localStorage.getItem("reminded"); } catch (e) {}
   if (hm === at && last !== day && Notification.permission === "granted") {
-    new Notification("Glow Up", { body: "أكلت إيه النهارده؟ سجل أكلك ومايتك وخطواتك." });
+    const message = await smartReminder();
+    if (!message) return;                       // نحاول تاني في نفس الدقيقة
+    if (message.lines.length) popup(message);
     try { localStorage.setItem("reminded", day); } catch (e) {}
   }
 }, 20000);

@@ -56,6 +56,13 @@ def missing(con, user, today, phone_steps):
     return lines
 
 
+def build(con, user, today, phone_steps):
+    """العنوان والسطور. سطور فاضية معناها مفيش داعي لتنبيه."""
+    lines = missing(con, user, today, phone_steps)
+    title = "ناقصك حاجة واحدة النهارده" if len(lines) == 1 else "ناقصك النهارده"
+    return {"title": title, "lines": lines}
+
+
 def message(data_dir, today=None):
     """JSON فيه العنوان والسطور، أو نص فاضي لو مفيش داعي لتنبيه."""
     data = Path(data_dir)
@@ -74,10 +81,7 @@ def message(data_dir, today=None):
             user = users[0] if users else None
         if not user or not user["kcal_target"]:
             return ""
-        lines = missing(con, user, today, phone.read(data / "phone_steps.json"))
+        result = build(con, user, today, phone.read(data / "phone_steps.json"))
     finally:
         con.close()
-    if not lines:
-        return ""
-    title = "ناقصك حاجة واحدة النهارده" if len(lines) == 1 else "ناقصك النهارده"
-    return json.dumps({"title": title, "lines": lines}, ensure_ascii=False)
+    return json.dumps(result, ensure_ascii=False) if result["lines"] else ""

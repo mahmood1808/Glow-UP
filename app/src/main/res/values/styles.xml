@@ -4,6 +4,8 @@
         <item name="android:statusBarColor">#12323a</item>
         <item name="android:navigationBarColor">#12323a</item>
         <item name="android:windowBackground">@color/brand</item>
+        <!-- لون نوافذ النظام زي اختيار الوقت -->
+        <item name="android:colorAccent">#0d6b6e</item>
     </style>
     <color name="brand">#12323a</color>
 </resources>

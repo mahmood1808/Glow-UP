@@ -28,9 +28,10 @@ def load_foods(path):
         "اسم_الطعام": "name", "السعرات_الحرارية_لكل_100جرام": "energy_kcal",
         "البروتين_جرام": "protein_g", "الدهون_جرام": "fat_g",
         "الكاربوهيدرات_جرام": "carbohydrate_g", "الفئة": "category"})
-    df["unit"] = df.category.map(lambda c: "ml" if c.startswith("مشروبات") else "g")
+    df["unit"] = df.category.map(lambda c: "ml" if c.startswith(("مشروبات", "عصائر")) else "g")
     # أصناف بالواحدة: السعرات في العمود للواحدة مش لكل 100 جم
     df.loc[df["الوحدة"] == "واحدة", "unit"] = "piece"
+    df.loc[df["الوحدة"] == "معلقة", "unit"] = "spoon"     # السعرات للمعلقة الصغيرة
     return df
 
 
@@ -43,7 +44,7 @@ def food_nutrition(df, row_id, grams):
     if grams <= 0:
         raise ValueError("الكمية لازم تكون أكبر من صفر")
     row = df.loc[row_id]
-    factor = grams if row.unit == "piece" else grams / 100
+    factor = grams if row.unit in ("piece", "spoon") else grams / 100
     return {c: None if pd.isna(row[c]) else round(float(row[c]) * factor, 1) for c in MACROS}
 
 
