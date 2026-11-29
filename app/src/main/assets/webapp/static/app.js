@@ -92,6 +92,9 @@ if (window.AndroidApp) document.querySelectorAll("form[data-save]").forEach(form
   else location.reload();
 });
 
+const tryReminder = document.getElementById("test-reminder");
+if (tryReminder && window.AndroidApp) tryReminder.onclick = () => window.AndroidApp.testReminder();
+
 if (notify) notify.onclick = async () => {
   if (!("Notification" in window)) { notify.textContent = "المتصفح مش بيدعم الإشعارات"; return; }
   const ok = await Notification.requestPermission();

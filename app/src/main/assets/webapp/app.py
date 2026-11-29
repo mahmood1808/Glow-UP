@@ -87,6 +87,12 @@ def create_app(test_config=None):
                   for c in [MINE, *foods.category.unique()]]
     model = ml.load()
 
+    def set_active(value):
+        """التنبيه بيتحسب لصاحب الحساب المفتوح على الموبايل."""
+        f = Path(app.config["STEPS_FILE"]).with_name("active_user")
+        if not f.exists() or f.read_text() != value:
+            f.write_text(value)
+
     @app.before_request
     def prepare():
         g.user = None
@@ -96,6 +102,7 @@ def create_app(test_config=None):
         if app.config["ANDROID"] and request.endpoint != "static":
             if g.user:
                 phone.sync(db.get(), g.user, Path(app.config["STEPS_FILE"]))
+                set_active(str(g.user["id"]))
             # الخدمة تشتغل لو أي حساب على الموبايل مفعل العد
             g.phone_steps = bool(db.get().execute(
                 "SELECT 1 FROM users WHERE phone_steps_since IS NOT NULL").fetchone())
@@ -151,6 +158,8 @@ def create_app(test_config=None):
     @app.post("/logout")
     def logout():
         session.clear()
+        if app.config["ANDROID"]:
+            set_active("")
         return redirect(url_for("login"))
 
     @app.route("/profile", methods=["GET", "POST"])

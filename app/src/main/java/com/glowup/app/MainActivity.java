@@ -2,6 +2,7 @@ package com.glowup.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -170,6 +171,19 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setReminder(String time) {
             Reminder.save(getApplicationContext(), time);
+        }
+
+        @JavascriptInterface
+        public void testReminder() {
+            new Thread(() -> {
+                if (!Notifier.show(getApplicationContext())) {
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                            "مفيش حاجة ناقصة، فمفيش تنبيه", Toast.LENGTH_LONG).show());
+                } else if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                            "الإشعارات مقفولة. فعلها من إعدادات التطبيق", Toast.LENGTH_LONG).show());
+                }
+            }).start();
         }
 
         @JavascriptInterface

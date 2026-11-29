@@ -36,6 +36,13 @@
   </form>
 </section>
 {% endif %}
+{% if config.ANDROID %}
+<section class="panel form stack">
+  <h2>التنبيه اليومي</h2>
+  <p class="muted">بيتبعت في الميعاد اللي فوق وبيقول الناقص بس: الأكل والمية والوزن والخطوات والتمرين. لو مفيش حاجة ناقصة مش هيتبعت.</p>
+  <button type="button" id="test-reminder" class="soft">جرب التنبيه دلوقتي</button>
+</section>
+{% endif %}
 <section class="panel form stack">
   <h2>بياناتي</h2>
   <p class="muted">نسخة احتياطية، واسترجاعها، والمشاركة في تحسين التوقع.</p>
