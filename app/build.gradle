@@ -29,7 +29,7 @@ chaquopy {
         version = "3.11"
         pip {
             // ناخد نسخ جاهزة لأندرويد بدل ما pip يحاول يبني من المصدر
-            options "--only-binary", "numpy,pandas"
+            options "--prefer-binary"
             install "flask"
             install "numpy"
             install "pandas"
