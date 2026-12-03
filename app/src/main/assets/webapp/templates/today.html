@@ -31,6 +31,38 @@
   {% if burn %}<p class="burn">الحرق التقديري لليوم {{ burn|round|int }} سعر</p>{% endif %}
 </section>
 
+
+{% set gl = nutri.goal %}
+{% macro amt(i) %}{{ "%g"|format(i.amount) }} {{ "واحدة" if i.unit == "piece" else "جم" }}{% endmacro %}
+<section class="panel nutri">
+  <h2>أكلك الصحي النهارده</h2>
+  <div class="nbars">
+    {% for label, value, text, top, kind in (
+      ("البروتين", totals.protein, "من " ~ gl.protein_min ~ "+ جم", gl.protein_min, "min"),
+      ("الكارب", totals.carbs, "المناسب " ~ gl.carbs[0] ~ " إلى " ~ gl.carbs[1] ~ " جم", gl.carbs[1], "range"),
+      ("الدهون", totals.fat, "المناسب " ~ gl.fat[0] ~ " إلى " ~ gl.fat[1] ~ " جم", gl.fat[1], "range"),
+      ("الألياف", totals.fiber, "من " ~ gl.fiber_min ~ "+ جم", gl.fiber_min, "min"),
+      ("السكر الحر", totals.sugar, "أقل من " ~ gl.sugar_max ~ " جم", gl.sugar_max, "max")) %}
+    <div class="{{ 'over' if kind == 'max' and value > top }}"><span>{{ label }}</span><b>{{ value|round|int }}<small> {{ text }}</small></b><progress max="{{ top }}" value="{{ [value, top]|min }}"></progress></div>
+    {% endfor %}
+  </div>
+  {% if food and (totals.coverage.macros < 0.8 or totals.coverage.fiber < 0.8) %}<p class="muted">بعض أصناف اليوم من غير بيانات كاملة (زي أكلاتك المضافة من غير بروتين وكارب ودهون)، فالأرقام أقل من الحقيقي.</p>{% endif %}
+
+  {% if nutri.verdict %}{% set v = nutri.verdict %}
+  <div class="dayrate {{ v.level }}" role="status"><b>{{ nutri.levels[v.level] }}</b><p>{{ v.reason }}</p></div>
+  {% elif nutri.suggest %}{% set sg = nutri.suggest %}{% set left = nutri.left %}
+  {% if sg.meals or sg.saved %}
+  <h3>ناقصك النهارده {{ left.protein|round|int }} جم بروتين{% if left.fiber >= 3 %} و{{ left.fiber|round|int }} جم ألياف{% endif %}، وفاضل {{ left.kcal|round|int }} سعر</h3>
+  <ul class="suggest">
+    {% for s in sg.saved %}<li><span>{{ s.name }}<small>من وجباتك المحفوظة: {{ s.kcal }} سعر، {{ s.protein }} جم بروتين{% if s.fiber %}، {{ s.fiber }} جم ألياف{% endif %}</small></span>
+      {% for m in meals if m.name == s.name %}<form method="post" action="{{ url_for('add_meal', meal=m.id) }}">{{ hidden() }}<button class="soft">{{ icon("plus") }}سجلها</button></form>{% endfor %}</li>{% endfor %}
+    {% for m in sg.meals %}<li><span>{% for i in m["items"] %}{{ i.name }} ({{ amt(i) }}){{ " + " if not loop.last }}{% endfor %}<small>{{ m.kcal }} سعر، {{ m.protein }} جم بروتين{% if m.fiber %}، {{ m.fiber }} جم ألياف{% endif %}</small></span></li>{% endfor %}
+  </ul>
+  {% elif food %}<p class="muted">مفيش حاجة ناقصة محتاجة اقتراح دلوقتي.</p>{% endif %}
+  {% endif %}
+  <p class="muted"><a href="{{ url_for('diet_plan') }}">نظام غذائي مقترح ليك</a>. الأرقام إرشادات عامة للبالغين الأصحاء، مش بديل لأخصائي تغذية. ولو عندك مرض زي السكر أو الكلى ما تمشيش عليها.</p>
+</section>
+
 {% if is_today and not (day and day.food_done) %}
 <div class="note remind">{{ icon("bell") }}<span>{% if not food %}أكلت إيه النهارده؟ سجله عشان نعرف أخدت كام سعر.{% else %}لما تخلص أكل النهارده علّم على "سجلت كل أكلي".{% endif %}</span><button type="button" id="notify" class="link">فعّل التذكير</button></div>
 {% endif %}
@@ -66,6 +98,10 @@
       <label>اسم الأكلة <input name="name" maxlength="80" required></label>
       <label>سعرات الكمية اللي أكلتها <input type="number" name="kcal" min="0" max="5000" step="any" required></label>
       <label>الكمية بالجرام (اختياري) <input type="number" name="grams" min="1" max="3000" step="any"></label>
+      <label>بروتين الكمية (جم) <input type="number" name="protein" min="0" max="3000" step="any"></label>
+      <label>كارب الكمية (جم) <input type="number" name="carbs" min="0" max="3000" step="any"></label>
+      <label>دهون الكمية (جم) <input type="number" name="fat" min="0" max="3000" step="any"></label>
+      <small class="wide">البروتين والكارب والدهون اختيارية، بس من غيرها الأكلة مش بتدخل في تقييم أكلك الصحي.</small>
       <button class="wide">سجلها واحفظها</button>
     </form>
   </details>

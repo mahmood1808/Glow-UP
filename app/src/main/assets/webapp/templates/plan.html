@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>نظام غذائي مقترح</h1></div></div>
+{% if not ready.ready %}
+<section class="panel">
+  <p>النظام بيتبني على أكلك الفعلي، فمحتاجين شوية تسجيل الأول.</p>
+  <div class="count"><span>أيام أكل كاملة</span><progress max="{{ ready.need_days }}" value="{{ [ready.days, ready.need_days]|min }}"></progress><small>{{ ready.days }} من {{ ready.need_days }}</small></div>
+  <div class="count"><span>أوزان مسجلة</span><progress max="{{ ready.need_weights }}" value="{{ [ready.weights, ready.need_weights]|min }}"></progress><small>{{ ready.weights }} من {{ ready.need_weights }}</small></div>
+  <p class="muted">علّم على "سجلت كل أكلي" في آخر اليوم عشان اليوم يتحسب.</p>
+</section>
+{% else %}
+<section class="panel plan">
+  <p class="sum"><span>سعرات اليوم <b>{{ total.kcal }}</b> من هدفك {{ goal.kcal }}</span><span>بروتين <b>{{ total.protein }}</b> جم (الحد الأدنى {{ goal.protein_min }})</span><span>ألياف <b>{{ total.fiber }}</b> جم (الحد الأدنى {{ goal.fiber_min }})</span></p>
+  {% for m in meals %}
+  <div class="slot"><h3>{{ m.slot }} <small>{{ m.kcal }} سعر، {{ m.protein }} جم بروتين</small></h3>
+    <ul>{% for i in m["items"] %}<li>{{ i.name }}: {{ "%g"|format(i.amount) }} {{ "واحدة" if i.unit == "piece" else "جم" }} <small>{{ i.kcal|round|int }} سعر</small></li>{% endfor %}</ul></div>
+  {% endfor %}
+  <p><a href="{{ url_for('diet_plan', v=variant + 1) }}">اقتراح تاني</a></p>
+  <p class="muted">الأصناف اللي كررتها في أكلك بتتقدم الأول. النظام بيتبني على هدفك الحالي ({{ goal.kcal }} سعر)، وبيتغير لو غيرت الهدف أو حدّثت خطتك من الإحصائيات. مش بديل لأخصائي تغذية، ولو عندك مرض ما تمشيش عليه.</p>
+</section>
+{% endif %}
+{% endblock %}

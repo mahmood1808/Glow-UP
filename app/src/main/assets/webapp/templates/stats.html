@@ -78,6 +78,11 @@
 </section>
 </div>
 
+{% if week_nutri %}
+<section class="panel"><h2>أكلك الصحي في آخر أيام</h2>
+  <ul class="week-rate">{% for d in week_nutri %}<li class="{{ d.level }}"><bdi>{{ d.date }}</bdi><b>{{ levels[d.level] }}</b><small>{{ d.reason }}</small></li>{% endfor %}</ul>
+</section>{% endif %}
+
 <div class="tabs" role="group" aria-label="الفترة"><button type="button" data-range="7" aria-pressed="true">آخر 7 أيام</button><button type="button" data-range="30" aria-pressed="false">آخر 30 يوم</button></div>
 
 {% for n, s in ((7, week), (30, month)) %}
