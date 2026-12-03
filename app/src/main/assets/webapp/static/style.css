@@ -182,3 +182,6 @@ th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line);white
 .plan .sum{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 12px}
 .week-rate{list-style:none;margin:0;padding:0;display:grid;gap:6px}.week-rate li{display:flex;gap:10px;align-items:baseline}
 .week-rate .good b{color:var(--accent)}.week-rate .ok b{color:var(--near)}.week-rate .low b{color:var(--far)}
+
+.log.mine li{flex-wrap:wrap}.log.mine .quick{flex:1 1 100%;margin-top:6px}.log.mine .quick input{max-width:140px}
+.log.mine .edit{flex:1 1 100%}.log.mine .edit summary{font-size:.85rem}
