@@ -430,6 +430,33 @@ def create_app(test_config=None):
         log_food(d, (name, grams or 1, unit, kcal, back_(protein), back_(fat), back_(carbs)))
         return back(d)
 
+    @app.post("/food/custom/<int:item>/edit")
+    @login_required
+    def edit_custom(item):
+        """تعديل أكلة محفوظة من غير ما تتمسح. القيم بنفس أساس الحفظ (للحصة أو لكل 100 جم)."""
+        d = parse_date(request.form.get("date"))
+        row = db.get().execute("SELECT * FROM custom_foods WHERE id=? AND user_id=?",
+                               (item, g.user["id"])).fetchone()
+        if not row:
+            abort(404)
+        try:
+            kcal = number("kcal", 0, 5000)
+            macros = [request.form.get(k, "").strip() for k in ("protein", "carbs", "fat")]
+            if any(macros) and not all(macros):
+                raise ValueError("اكتب البروتين والكارب والدهون كلهم، أو سيبهم كلهم فاضيين")
+            protein, carbs, fat = (number(k, 0, 3000) for k in ("protein", "carbs", "fat")) \
+                if all(macros) else (None, None, None)
+            if protein is not None and 4 * protein + 4 * carbs + 9 * fat > kcal * 1.35 + 30:
+                raise ValueError("البروتين والكارب والدهون أكبر من السعرات اللي كتبتها، راجع الأرقام")
+        except ValueError as e:
+            flash(str(e))
+            return back(d)
+        db.get().execute("UPDATE custom_foods SET kcal=?, protein=?, carbs=?, fat=? WHERE id=?",
+                         (kcal, protein, carbs, fat, item))
+        db.get().commit()
+        flash(f"اتعدلت: {row['name']}")
+        return back(d)
+
     @app.post("/food/again/<int:item>")
     @login_required
     def again(item):
