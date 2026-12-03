@@ -12,6 +12,7 @@ from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_t
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import backup
+import nutrition
 import db
 import insights
 import ml
@@ -236,6 +237,30 @@ def create_app(test_config=None):
         insights.record_prediction(h, g.user, p)
         return p
 
+    def liked_foods():
+        return {r["name"] for r in db.get().execute(
+            "SELECT name FROM foods_log WHERE user_id=? GROUP BY name HAVING COUNT(*)>=2",
+            (g.user["id"],))}
+
+    def saved_meal_macros():
+        rows = db.get().execute(
+            "SELECT m.name, SUM(i.kcal) kcal, SUM(i.protein) protein, SUM(COALESCE(i.fiber,0)) fiber"
+            " FROM meals m JOIN meal_items i ON i.meal_id=m.id WHERE m.user_id=? GROUP BY m.id"
+            " HAVING COUNT(i.protein)=COUNT(*)", (g.user["id"],))
+        return [(r["name"], dict(kcal=r["kcal"] or 0, protein=r["protein"] or 0, fiber=r["fiber"] or 0))
+                for r in rows]
+
+    def day_nutrition(d, day, food, totals, meals):
+        """أهداف التغذية، وتقييم اليوم لو اتقفل، أو اقتراح اللي ناقص لو لسه."""
+        done = bool(day and day["food_done"])
+        info = dict(goal=nutrition.targets(g.user), done=done, verdict=None, suggest=None,
+                    left=nutrition.remaining(g.user, totals), levels=nutrition.LEVELS)
+        if done:
+            info["verdict"] = nutrition.verdict(g.user, totals, MIN_KCAL[g.user["sex"]])
+        elif food or d == date.today():
+            info["suggest"] = nutrition.suggest(foods, info["left"], liked_foods(), saved_meal_macros())
+        return info
+
     @app.route("/")
     @login_required
     def today():
@@ -251,7 +276,7 @@ def create_app(test_config=None):
             calc = reps_kcal if r["unit"] == "rep" else exercise_kcal
             exercises.append(dict(r, kcal=calc(r["name"], r["amount"], weight)))
         h = stats.history(g.user, d)
-        totals = {k: sum(r[k] or 0 for r in food) for k in ("kcal", "protein", "fat", "carbs")}
+        totals = nutrition.totals(food)
         partial = any(r["protein"] is None or r["fat"] is None or r["carbs"] is None for r in food)
         recent = con.execute(
             "SELECT * FROM foods_log WHERE id IN (SELECT MAX(id) FROM foods_log WHERE user_id=?"
@@ -263,11 +288,12 @@ def create_app(test_config=None):
             "SELECT m.id, m.name, COUNT(i.id) n, SUM(i.kcal) kcal FROM meals m"
             " JOIN meal_items i ON i.meal_id=m.id WHERE m.user_id=? GROUP BY m.id ORDER BY m.name",
             (g.user["id"],)).fetchall()
+        nutri = day_nutrition(d, day, food, totals, meals)
         score = None
         if not h.empty:
             score = dict(streak=stats.streak(h), badges=stats.badges(h, g.user))
         return render_template(
-            "today.html", sweeteners=sweeteners, meals=meals, kcal_low=stats.kcal_range(g.user["kcal_target"])[0],
+            "today.html", nutri=nutri, sweeteners=sweeteners, meals=meals, kcal_low=stats.kcal_range(g.user["kcal_target"])[0],
             kcal_high=stats.kcal_range(g.user["kcal_target"])[1],
             status=stats.kcal_status(sum(r["kcal"] or 0 for r in food), g.user["kcal_target"]),
             categories=categories, recent=recent, mine=mine, score=score, d=d, prev=d - timedelta(1), next=d + timedelta(1),
@@ -303,12 +329,12 @@ def create_app(test_config=None):
         return jsonify(result[:80])
 
     def log_food(d, *items):
-        """كل صنف: (الاسم، الكمية، الوحدة، سعرات، بروتين، دهون، كارب)."""
+        """كل صنف: (الاسم، الكمية، الوحدة، سعرات، بروتين، دهون، كارب، سكر، ألياف)."""
         for name, amount, unit, kcal, *macros in items:
-            macros = (*macros, None, None, None)[:3]
+            macros = (*macros, None, None, None, None, None)[:5]
             db.get().execute(
-                "INSERT INTO foods_log(user_id,date,name,amount,unit,kcal,protein,fat,carbs)"
-                " VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO foods_log(user_id,date,name,amount,unit,kcal,protein,fat,carbs,sugar,fiber)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 (g.user["id"], d.isoformat(), name, amount, unit, kcal, *macros))
         db.get().commit()
         names = " + ".join(item[0] for item in items)
@@ -318,7 +344,7 @@ def create_app(test_config=None):
         factor = amount if row.unit in ("piece", "spoon") else amount / 100
         v = lambda c: None if pd.isna(row[c]) else float(row[c]) * factor
         return (row["name"], amount, row.unit, v("energy_kcal"), v("protein_g"),
-                v("fat_g"), v("carbohydrate_g"))
+                v("fat_g"), v("carbohydrate_g"), v("sugar_g"), v("fiber_g"))
 
     def sweetener(row):
         """صف التحلية المطلوبة مع المشروب، أو None. ValueError لو العدد غلط."""
@@ -359,7 +385,9 @@ def create_app(test_config=None):
             return back(d)
         if own:
             per = 1 if own["unit"] == "serving" else 100
-            log_food(d, (own["name"], amount, own["unit"], own["kcal"] * amount / per))
+            scale = lambda v: None if v is None else v * amount / per
+            log_food(d, (own["name"], amount, own["unit"], own["kcal"] * amount / per,
+                         scale(own["protein"]), scale(own["fat"]), scale(own["carbs"])))
         else:
             log_food(d, table_food(row, amount), *([extra] if extra else []))
         return back(d)
@@ -375,20 +403,31 @@ def create_app(test_config=None):
                 raise ValueError("اكتب اسم الأكلة")
             kcal = number("kcal", 0, 5000)
             grams = number("grams", 1, 3000) if request.form.get("grams", "").strip() else None
+            macros = [request.form.get(k, "").strip() for k in ("protein", "carbs", "fat")]
+            if any(macros) and not all(macros):
+                raise ValueError("اكتب البروتين والكارب والدهون كلهم، أو سيبهم كلهم فاضيين")
+            protein, carbs, fat = (number(k, 0, 3000) for k in ("protein", "carbs", "fat")) \
+                if all(macros) else (None, None, None)
+            if protein is not None and 4 * protein + 4 * carbs + 9 * fat > kcal * 1.35 + 30:
+                raise ValueError("البروتين والكارب والدهون أكبر من السعرات اللي كتبتها، راجع الأرقام")
         except ValueError as e:
             flash(str(e))
             return back(d)
         unit = "g" if grams else "serving"
         stored = kcal * 100 / grams if grams else kcal
+        keep = (lambda v: None if v is None else v * 100 / grams) if grams else (lambda v: v)
+        protein, carbs, fat = keep(protein), keep(carbs), keep(fat)
         con = db.get()
         old = con.execute("SELECT id FROM custom_foods WHERE user_id=? AND name=?",
                           (g.user["id"], name)).fetchone()
         if old:
-            con.execute("UPDATE custom_foods SET kcal=?, unit=? WHERE id=?", (stored, unit, old["id"]))
+            con.execute("UPDATE custom_foods SET kcal=?, unit=?, protein=?, carbs=?, fat=? WHERE id=?",
+                        (stored, unit, protein, carbs, fat, old["id"]))
         else:
-            con.execute("INSERT INTO custom_foods(user_id,name,kcal,unit) VALUES(?,?,?,?)",
-                        (g.user["id"], name, stored, unit))
-        log_food(d, (name, grams or 1, unit, kcal))
+            con.execute("INSERT INTO custom_foods(user_id,name,kcal,unit,protein,carbs,fat)"
+                        " VALUES(?,?,?,?,?,?,?)", (g.user["id"], name, stored, unit, protein, carbs, fat))
+        back_ = (lambda v: None if v is None else v * grams / 100) if grams else (lambda v: v)
+        log_food(d, (name, grams or 1, unit, kcal, back_(protein), back_(fat), back_(carbs)))
         return back(d)
 
     @app.post("/food/again/<int:item>")
@@ -399,7 +438,7 @@ def create_app(test_config=None):
                              (item, g.user["id"])).fetchone()
         if not r:
             abort(404)
-        log_food(d, tuple(r[k] for k in ("name", "amount", "unit", "kcal", "protein", "fat", "carbs")))
+        log_food(d, tuple(r[k] for k in backup.MACRO))
         return back(d)
 
     @app.post("/meal/save")
@@ -419,9 +458,9 @@ def create_app(test_config=None):
         meal = con.execute("INSERT INTO meals(user_id,name) VALUES(?,?)",
                            (g.user["id"], name)).lastrowid
         for r in items:
-            con.execute("INSERT INTO meal_items(meal_id,name,amount,unit,kcal,protein,fat,carbs)"
-                        " VALUES(?,?,?,?,?,?,?,?)",
-                        (meal, *(r[k] for k in ("name", "amount", "unit", "kcal", "protein", "fat", "carbs"))))
+            con.execute("INSERT INTO meal_items(meal_id," + ",".join(backup.MACRO) + ")"
+                        " VALUES(?" + ",?" * len(backup.MACRO) + ")",
+                        (meal, *(r[k] for k in backup.MACRO)))
         con.commit()
         flash(f"اتحفظت وجبة: {name}")
         return back(d)
@@ -436,8 +475,8 @@ def create_app(test_config=None):
         if not row:
             abort(404)
         con.execute(
-            "INSERT INTO foods_log(user_id,date,name,amount,unit,kcal,protein,fat,carbs)"
-            " SELECT ?,?,name,amount,unit,kcal,protein,fat,carbs FROM meal_items"
+            "INSERT INTO foods_log(user_id,date," + ",".join(backup.MACRO) + ")"
+            " SELECT ?,?," + ",".join(backup.MACRO) + " FROM meal_items"
             " WHERE meal_id=? ORDER BY id", (g.user["id"], d.isoformat(), meal))
         con.commit()
         flash(f"اتضافت وجبة: {row['name']}")
@@ -456,6 +495,16 @@ def create_app(test_config=None):
             db.get().commit()
             flash(f"اتحدثت خطتك: {info['target']} سعر في اليوم")
         return redirect(url_for("statistics"))
+
+    @app.get("/plan")
+    @login_required
+    def diet_plan():
+        ready = nutrition.plan_ready(db.get(), g.user)
+        variant = request.args.get("v", 0, int) % 1000
+        meals = nutrition.plan(g.user, foods, liked_foods(), variant) if ready["ready"] else []
+        return render_template("plan.html", ready=ready, meals=meals, variant=variant,
+                               goal=nutrition.targets(g.user),
+                               total=nutrition.plan_totals(meals) if meals else None)
 
     @app.get("/api/reminder")
     @login_required
@@ -612,6 +661,17 @@ def create_app(test_config=None):
                     trained=bool(r.trained),
                     status=None if pd.isna(r.food) else
                     stats.kcal_status(r.food, g.user["kcal_target"])))
+        week_nutri = []
+        if not h.empty:
+            for _, r in h.iloc[-7:].iterrows():
+                if pd.isna(r.food):
+                    continue
+                rows = db.get().execute("SELECT * FROM foods_log WHERE user_id=? AND date=?",
+                                        (g.user["id"], r.date)).fetchall()
+                week_nutri.append(dict(date=r.date[5:], **nutrition.verdict(
+                    g.user, nutrition.totals(rows), MIN_KCAL[g.user["sex"]])))
+        extra["week_nutri"] = week_nutri
+        extra["levels"] = nutrition.LEVELS
         low, high = stats.kcal_range(g.user["kcal_target"])
         return render_template("stats.html", **extra, low=low, high=high, week=week, month=month, p=prediction, chart=chart,
                                streak=0 if h.empty else stats.streak(h))

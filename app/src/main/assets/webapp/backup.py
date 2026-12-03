@@ -9,19 +9,19 @@ import stats
 from fitness_calc import MET, REP_EXERCISES
 
 FORMAT, RESEARCH, VERSION = "glowup-backup", "glowup-research", 1
-MACRO = ("name", "amount", "unit", "kcal", "protein", "fat", "carbs")
+MACRO = ("name", "amount", "unit", "kcal", "protein", "fat", "carbs", "sugar", "fiber")
 PROFILE = ("age", "sex", "height_cm", "weight", "goal", "kcal_target", "water_target",
            "steps_target", "workout_days", "reminder", "goal_weight", "goal_start", "participant")
 TABLES = {
     "days": ("date", "weight", "steps", "food_done", "steps_auto"),
     "foods_log": ("date", *MACRO),
-    "custom_foods": ("name", "kcal", "unit"),
+    "custom_foods": ("name", "kcal", "unit", "protein", "carbs", "fat"),
     "water_log": ("date", "ml"),
     "exercise_log": ("date", "name", "amount", "unit"),
     "predictions": ("made_on", "baseline", "predicted", "method"),
 }
 TEXT = {"date", "made_on", "name", "unit", "method", "sex", "goal", "reminder", "participant"}
-OPTIONAL = {"weight", "steps", "protein", "fat", "carbs", "goal_weight", "goal_start", "participant"}
+OPTIONAL = {"weight", "steps", "protein", "fat", "carbs", "sugar", "fiber", "goal_weight", "goal_start", "participant"}
 
 
 def export(con, user):
@@ -122,9 +122,10 @@ def research(con, user):
         exercises.setdefault(r["date"], []).append(
             {"name": r["name"], "amount": r["amount"], "unit": r["unit"]})
     for r in con.execute(
-            "SELECT date, SUM(protein) protein, SUM(fat) fat, SUM(carbs) carbs FROM foods_log"
+            "SELECT date, SUM(protein) protein, SUM(fat) fat, SUM(carbs) carbs, SUM(sugar) sugar,"
+            " SUM(fiber) fiber FROM foods_log"
             " WHERE user_id=? GROUP BY date", (user["id"],)):
-        macros[r["date"]] = {k: r[k] for k in ("protein", "fat", "carbs")}
+        macros[r["date"]] = {k: r[k] for k in ("protein", "fat", "carbs", "sugar", "fiber")}
     auto = {r["date"]: r["steps_auto"] for r in con.execute(
         "SELECT date, steps_auto FROM days WHERE user_id=?", (user["id"],))}
     number = lambda v: None if pd.isna(v) else round(float(v), 2)

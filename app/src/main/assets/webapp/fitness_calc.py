@@ -20,14 +20,15 @@ REP_EXERCISES = {
 KCAL_PER_KG = 7700          # تقريب
 ACTIVITY_FACTOR = 1.2       # الحركة العادية
 BASE_STEPS = 3000           # افتراض: داخلة في الحركة العادية
-MACROS = ["energy_kcal", "protein_g", "fat_g", "carbohydrate_g"]
+MACROS = ["energy_kcal", "protein_g", "fat_g", "carbohydrate_g", "sugar_g", "fiber_g"]
 
 
 def load_foods(path):
     df = pd.read_csv(path, encoding="utf-8-sig").rename(columns={
         "اسم_الطعام": "name", "السعرات_الحرارية_لكل_100جرام": "energy_kcal",
         "البروتين_جرام": "protein_g", "الدهون_جرام": "fat_g",
-        "الكاربوهيدرات_جرام": "carbohydrate_g", "الفئة": "category"})
+        "الكاربوهيدرات_جرام": "carbohydrate_g", "الفئة": "category",
+        "السكر_المضاف_جرام": "sugar_g", "الألياف_جرام": "fiber_g"})
     df["unit"] = df.category.map(lambda c: "ml" if c.startswith(("مشروبات", "عصائر")) else "g")
     # أصناف بالواحدة: السعرات في العمود للواحدة مش لكل 100 جم
     df.loc[df["الوحدة"] == "واحدة", "unit"] = "piece"
