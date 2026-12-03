@@ -167,3 +167,18 @@ th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line);white
 .stepper{display:flex;align-items:center;gap:8px}.stepper button{width:44px;height:44px;padding:0;font-size:1.3rem}
 .picker .stepper input{flex:none;width:76px;min-width:0;text-align:center}
 #reminder-preview{white-space:pre-line}#reminder-preview:empty{display:none}
+
+/* أكلك الصحي */
+.nbars{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px 20px}
+.nbars>div{display:grid;gap:2px}.nbars span{font-size:.82rem;color:var(--muted)}.nbars b{font-size:1.15rem;font-weight:600;margin-bottom:4px}
+.nbars .over progress::-webkit-progress-value{background:var(--far)}.nbars .over progress::-moz-progress-bar{background:var(--far)}
+.dayrate{margin-top:18px;padding:12px 14px;border-radius:8px;border:1px solid var(--line);border-inline-start:4px solid var(--accent);background:var(--sunk)}
+.dayrate b{font-family:Alexandria,sans-serif;font-weight:600}.dayrate.ok{border-inline-start-color:var(--near)}.dayrate.low{border-inline-start-color:var(--far)}.dayrate.skip{border-inline-start-color:var(--muted)}
+.suggest{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.suggest li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--sunk)}
+.suggest li small{display:block}
+.plan .slot{padding:14px 0;border-top:1px solid var(--line)}.plan .slot:first-of-type{border-top:0}
+.plan .slot h3{margin:0 0 6px}.plan ul{margin:0;padding-inline-start:18px}
+.plan .sum{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 12px}
+.week-rate{list-style:none;margin:0;padding:0;display:grid;gap:6px}.week-rate li{display:flex;gap:10px;align-items:baseline}
+.week-rate .good b{color:var(--accent)}.week-rate .ok b{color:var(--near)}.week-rate .low b{color:var(--far)}
