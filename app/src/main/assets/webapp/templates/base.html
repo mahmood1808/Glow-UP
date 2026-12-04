@@ -14,12 +14,9 @@
   <strong class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11"/><path d="M14 3a11 11 0 0 1 11 11"/><circle class="pin" cx="22" cy="6.5" r="3"/></svg><span>Glow Up</span></strong>
   {% if g.user %}
   <nav>
-    {% for page, ic, label in (("today", "today", "يومي"), ("statistics", "chart", "الإحصائيات"), ("profile", "target", "خطتي")) %}
-    <a href="{{ url_for(page) }}" {% if request.endpoint == page %}aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>
+    {% for page, ic, label, group in (("today", "today", "يومي", ("today",)), ("food_page", "bowl", "الأكل", ("food_page",)), ("statistics", "chart", "الإحصائيات", ("statistics",)), ("settings", "gear", "الإعدادات", ("settings", "profile", "data_page", "diet_plan"))) %}
+    <a href="{{ url_for(page) }}" {% if request.endpoint in group %}aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>
     {% endfor %}
-    <form method="post" action="{{ url_for('logout') }}">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="navbtn">{{ icon("logout") }}<span>خروج</span></button>
-    </form>
   </nav>
   {% endif %}
   <button type="button" id="theme" class="ghost" aria-label="تغيير المظهر">{{ icon("theme") }}</button>
@@ -28,6 +25,7 @@
   {% for m in get_flashed_messages() %}<p class="note" role="status">{{ m }}</p>{% endfor %}
   {% block content %}{% endblock %}
 </main>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

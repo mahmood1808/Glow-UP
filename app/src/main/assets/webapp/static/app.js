@@ -7,7 +7,8 @@ document.getElementById("theme").onclick = () => {
 };
 
 // قوايم الاختيار بشكل التطبيق بدل قايمة النظام. الـ select الأصلي بيفضل هو اللي بيتبعت
-if (window.HTMLDialogElement) document.querySelectorAll("select").forEach(select => {
+const enhanceSelect = select => {
+  if (select.classList.contains("native-select")) return;
   const label = select.closest("label");
   const title = select.getAttribute("aria-label") || (label ? label.firstChild.textContent.trim() : "اختار");
   const trigger = document.createElement("button"), value = document.createElement("span");
@@ -70,7 +71,8 @@ if (window.HTMLDialogElement) document.querySelectorAll("select").forEach(select
     const current = body.querySelector("[aria-pressed=true]");
     if (current) { current.focus({ preventScroll: true }); current.scrollIntoView({ block: "nearest" }); }
   };
-});
+};
+if (window.HTMLDialogElement) document.querySelectorAll("select").forEach(enhanceSelect);
 
 // خانة الكمية في التمارين بتقول المطلوب
 const exercise = document.querySelector("select[name=name]");
@@ -309,3 +311,95 @@ if (raw) {
   document.querySelectorAll("[data-range]").forEach(b => b.onclick = () => show(Number(b.dataset.range)));
   show(7);
 }
+
+// ---------- الأكل: إضافة من غير ما الصفحة تتحدث ----------
+let currentSlot = "";
+const toast = document.getElementById("toast");
+let toastTimer;
+const say = text => {
+  if (!text || !toast) return;
+  (document.querySelector("dialog[open]") || document.body).append(toast);
+  toast.textContent = text;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.hidden = true, 2600);
+};
+
+// فتح شاشة الإضافة للوجبة المطلوبة
+const addSheet = document.getElementById("add-sheet");
+if (addSheet && addSheet.showModal) {
+  document.addEventListener("click", e => {
+    const open = e.target.closest("[data-slot]");
+    if (!open) return;
+    currentSlot = open.dataset.slot;
+    document.getElementById("add-title").textContent = "ضيف على " + open.dataset.name;
+    addSheet.showModal();
+    document.getElementById("food-search").focus({ preventScroll: true });
+  });
+  document.getElementById("add-close").onclick = () => addSheet.close();
+  addSheet.addEventListener("click", e => { if (e.target === addSheet) addSheet.close(); });
+  addSheet.addEventListener("close", () => { if (toast) { document.body.append(toast); toast.hidden = true; } });
+}
+
+// تحديث أجزاء الصفحة (data-live) من نتيجة الإرسال بدل ما نعيد تحميل الصفحة كلها
+const swapLive = html => {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  document.querySelectorAll("[data-live]").forEach(old => {
+    const fresh = doc.getElementById(old.id);
+    if (!fresh) return;
+    const open = [...old.querySelectorAll("details[id][open]")].map(d => d.id);
+    open.forEach(id => { const d = fresh.querySelector("#" + CSS.escape(id)); if (d) d.open = true; });
+    old.replaceWith(fresh);
+    if (window.HTMLDialogElement) fresh.querySelectorAll("select").forEach(enhanceSelect);
+  });
+  const note = doc.querySelector("main .note[role=status]");
+  say(note && note.textContent.trim());
+};
+
+document.addEventListener("submit", async e => {
+  const form = e.target;
+  if (!form.matches || !form.matches("form[data-ajax]")) return;
+  e.preventDefault();
+  const body = new FormData(form);
+  if (form.closest("#add-sheet") && currentSlot) body.set("meal", currentSlot);
+  const button = e.submitter;
+  if (button) button.disabled = true;
+  try {
+    const res = await fetch(form.getAttribute("action"), { method: "POST", body });
+    if (!res.ok) throw new Error(res.status);
+    swapLive(await res.text());
+    form.dispatchEvent(new CustomEvent("ajax-done"));
+  } catch (err) {
+    form.submit();
+  } finally {
+    if (button) button.disabled = false;
+  }
+});
+
+// بعد إضافة صنف: نقفل خانة الكمية ونسيب نتايج البحث عشان تختار اللي بعده
+const pickerForm = document.getElementById("picker");
+if (pickerForm) pickerForm.addEventListener("ajax-done", () => {
+  pickerForm.hidden = true;
+  document.getElementById("food-id").value = "";
+  document.getElementById("amount").value = "";
+  document.getElementById("preview").textContent = "";
+  const spoons = document.getElementById("spoons");
+  if (spoons) spoons.value = 0;
+});
+const customForm = document.querySelector("#custom-new form");
+if (customForm) customForm.addEventListener("ajax-done", () => {
+  customForm.reset();
+  customForm.closest("details").open = false;
+});
+
+// أي إرسال عادي: نرجع لنفس مكان الصفحة بعد التحديث
+document.addEventListener("submit", e => {
+  const form = e.target;
+  if (e.defaultPrevented || !form.matches || form.hasAttribute("data-ajax") || form.method !== "post") return;
+  try { sessionStorage.setItem("scroll", JSON.stringify({ path: location.pathname, y: scrollY })); } catch (err) {}
+});
+try {
+  const saved = JSON.parse(sessionStorage.getItem("scroll") || "null");
+  sessionStorage.removeItem("scroll");
+  if (saved && saved.path === location.pathname) addEventListener("load", () => scrollTo(0, saved.y));
+} catch (err) {}

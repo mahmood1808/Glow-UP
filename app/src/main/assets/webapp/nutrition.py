@@ -162,71 +162,180 @@ def suggestable(foods):
     return foods[ok]
 
 
-def _gain(p, left):
-    return min(p["protein"], left["protein"]) / left["protein"] if left["protein"] >= 5 else 0.0, \
-           min(p["fiber"], left["fiber"]) / left["fiber"] if left["fiber"] >= 3 else 0.0
-
-
-def _best(foods, left, cats, liked, weight, skip=()):
-    """أحسن صنف في الفئات دي: (درجة, صف, كمية). كل صنف بأحسن كمية ليه."""
-    best = []
-    pool = foods[foods.category.str.startswith(cats)]
-    for i, row in pool.iterrows():
-        if row["name"] in skip:
-            continue
-        top = None
-        for amount in amounts(row):
-            p = portion(row, amount)
-            if p["kcal"] > left["kcal"]:
-                continue
-            gp, gf = _gain(p, left)
-            score = weight[0] * gp + weight[1] * gf - 0.15 * p["kcal"] / max(left["kcal"], 1)
-            if top is None or score > top[0]:
-                top = (score, amount)
-        if top and top[0] > 0.02:
-            best.append((top[0] * (1.25 if row["name"] in liked else 1), row, top[1]))
-    return sorted(best, key=lambda x: (-x[0], x[1]["name"]))
-
-
 def _item(row, amount):
     p = portion(row, amount)
     return dict(name=row["name"], amount=amount, unit=row.unit, category=row.category,
                 **{k: round(v, 1) for k, v in p.items()})
 
 
-def suggest(foods, left, liked=(), saved=(), limit=3):
-    """وجبات تغطي اللي ناقص. saved = [(اسم, {kcal, protein, fiber})] من وجباته المحفوظة."""
-    if left["kcal"] < 120 or (left["protein"] < 5 and left["fiber"] < 3):
-        return dict(meals=[], saved=[])
-    foods = suggestable(foods)
-    left = dict(left, kcal=min(left["kcal"], MEAL_MAX_KCAL))
-    mine = []
-    for name, p in saved:
-        if p["kcal"] <= left["kcal"] and p["kcal"] > 0:
-            gp, gf = _gain(p, left)
-            if gp + gf >= 0.25:
-                mine.append((gp + gf, name, p))
-    mine = [dict(name=n, **{k: round(v) for k, v in p.items()})
-            for _, n, p in sorted(mine, key=lambda x: -x[0])[:2]]
+# ---------- البحث عن وجبة بالأرقام ----------
+SINGLE_G = tuple(range(25, 401, 25))
+COMBO_PROTEIN_G, COMBO_CARB_G = tuple(range(50, 251, 25)), tuple(range(25, 301, 25))
+COMBO_VEG_G = 100
+BALANCE_W = 1.5
+KCAL_W = 2.0                 # السعرات أهم من الباقي في الترتيب
+LIKED_EDGE = 0.02            # الأكل اللي بتحبه بياخد أفضلية في الترتيب لو قريب من غيره
+MACROS = ("protein", "carbs", "fat")
 
-    meals = []
-    proteins = _best(foods, left, PROTEIN_CATS, liked, (1, 0.3))
-    first, rest_of = [], []
-    for entry in proteins:      # أول صنف من كل فئة الأول، عشان التنوع
-        (rest_of if any(e[1].category == entry[1].category for e in first) else first).append(entry)
-    for _, row, amount in (first + rest_of)[:limit]:
-        items = [_item(row, amount)]
-        rest = dict(protein=left["protein"] - items[0]["protein"],
-                    fiber=left["fiber"] - items[0]["fiber"],
-                    kcal=left["kcal"] - items[0]["kcal"])
-        if rest["fiber"] >= 3 and rest["kcal"] > 40:
-            side = _best(foods, rest, ("خضروات", "فواكه", "خضار"), liked, (0.2, 1),
-                         skip={items[0]["name"]})
-            if side:
-                items.append(_item(side[0][1], side[0][2]))
-        meals.append(dict(items=items, **{k: round(sum(i[k] for i in items))
-                                           for k in ("kcal", "protein", "fiber")}))
-    return dict(meals=meals, saved=mine)
+
+def catalog(foods, customs=(), disliked=(), category=None):
+    """كل الأصناف اللي نقدر نبني منها وجبة: من الداتا ومن أكلات المستخدم."""
+    items = []
+    pool = foods if category else suggestable(foods)
+    if category:
+        pool = pool[(pool.category == category) & pool.unit.isin(["g", "ml", "piece"])
+                    & pool.protein_g.notna() & (pool.energy_kcal > 0)]
+    for i, row in pool.iterrows():
+        if row["name"] in disliked:
+            continue
+        div = 1 if row.unit == "piece" else 100
+        items.append(dict(id=f"f{i}", name=row["name"], category=row.category, unit=row.unit, div=div,
+                          kcal=row.energy_kcal, protein=row.protein_g, carbs=row.carbohydrate_g,
+                          fat=row.fat_g, fiber=row.fiber_g))
+    if not category or category == "أكلاتي":
+        for c in customs:
+            if c["name"] in disliked:
+                continue
+            per = 1 if c["unit"] == "serving" else 100
+            items.append(dict(id=f"c{c['id']}", name=c["name"], category="أكلاتي", unit=c["unit"], div=per,
+                              kcal=c["kcal"], protein=c["protein"], carbs=c["carbs"], fat=c["fat"],
+                              fiber=0.0))
+    return items
+
+
+def amounts_of(item):
+    if item["unit"] == "piece":
+        return (0.5, 1, 1.5, 2, 3, 4)
+    if item["unit"] == "serving":
+        return (0.5, 1, 1.5, 2, 3)
+    return SINGLE_G
+
+
+def scaled(item, amount):
+    f = amount / item["div"]
+    return {k: (None if item[k] is None else item[k] * f) for k in ("kcal", *MACROS, "fiber")}
+
+
+def distance(total, goal):
+    """بُعد الوجبة عن الهدف (صفر = مطابقة). السعرات أثقل، والأرقام المطلوبة بس هي اللي بتتحسب."""
+    err = KCAL_W * abs(total["kcal"] - goal["kcal"]) / goal["kcal"]
+    n = KCAL_W
+    for k in MACROS:
+        if goal.get(k) is not None:
+            err += abs((total[k] or 0) - goal[k]) / max(goal[k], 10)
+            n += 1
+    # الأرقام اللي ما طلبتهاش ما تطلعش مختلة (كله نشا أو من غير دهون خالص)
+    kcal = max(total["kcal"], 1)
+    carb_share, fat_share = 4 * (total["carbs"] or 0) / kcal, 9 * (total["fat"] or 0) / kcal
+    if goal.get("carbs") is None:
+        err += BALANCE_W * max(carb_share - 0.65, 0)
+    if goal.get("fat") is None:
+        err += BALANCE_W * (max(0.12 - fat_share, 0) + max(fat_share - 0.45, 0))
+    return err / n
+
+
+def fit(total, goal):
+    """لكل رقم مطلوب: (الاسم، اللي في الوجبة، المطلوب، الحالة ok/near/far)."""
+    rows = []
+    for key, label, tol in (("kcal", "السعرات", 0.10), ("protein", "البروتين", 0.20),
+                            ("carbs", "الكارب", 0.20), ("fat", "الدهون", 0.20)):
+        want = goal.get(key)
+        if want is None:
+            continue
+        rel = abs(total[key] - want) / max(want, 10)
+        rows.append(dict(label=label, value=round(total[key]), target=round(want),
+                         state="ok" if rel <= tol else "near" if rel <= 2 * tol else "far"))
+    return rows
+
+
+def _entry(kind, parts, goal, score):
+    total = {k: sum((p[k] or 0) for p in parts) for k in ("kcal", *MACROS, "fiber")}
+    return dict(kind=kind, score=score, fit=fit(total, goal),
+                items=[dict(id=p["id"], name=p["name"], amount=p["amount"], unit=p["unit"],
+                            kcal=round(p["kcal"])) for p in parts],
+                total={k: round(v) for k, v in total.items()})
+
+
+def find_meals(foods, goal, customs=(), saved=(), liked=(), disliked=(), mode="both",
+               category=None, limit=8):
+    """goal: kcal إجباري، وprotein / carbs / fat اختياري. بيرجع الأقرب للهدف."""
+    items = catalog(foods, customs, disliked, category)
+    need = [k for k in MACROS if goal.get(k) is not None]
+    items = [i for i in items if all(i[k] is not None for k in need)]
+    boost = lambda names: -LIKED_EDGE * sum(1 for n in names if n in liked)
+    singles, combos = [], []
+
+    if mode in ("single", "both"):
+        for item in items:
+            best = None
+            for amount in amounts_of(item):
+                part = dict(item, amount=amount, **scaled(item, amount))
+                if not 0.6 * goal["kcal"] <= part["kcal"] <= 1.4 * goal["kcal"]:
+                    continue
+                score = distance(part, goal)
+                if best is None or score < best[0]:
+                    best = (score, part)
+            if best:
+                singles.append(_entry("single", [best[1]], goal, best[0] + boost([item["name"]])))
+        for m in saved:
+            if all(m.get(k) is not None for k in need) and m["name"] not in disliked:
+                part = dict(id=f"m{m['id']}", name=m["name"], amount=1, unit="meal", kcal=m["kcal"],
+                            protein=m["protein"], carbs=m["carbs"], fat=m["fat"], fiber=0.0)
+                if 0.6 * goal["kcal"] <= part["kcal"] <= 1.4 * goal["kcal"]:
+                    singles.append(_entry("meal", [part], goal, distance(part, goal) - LIKED_EDGE))
+        singles.sort(key=lambda e: (e["score"], e["items"][0]["name"]))
+        singles = singles[:limit]
+
+    if mode in ("combo", "both"):
+        def role(cats, key, extra=lambda i: True, count=8):
+            pool = [i for i in items if i["category"].startswith(cats) and extra(i) and i["unit"] != "serving"
+                    and i["kcal"] > 0]
+            pool.sort(key=lambda i: (i["name"] not in liked, -key(i), i["name"]))
+            return pool[:count]
+        proteins = role(PROTEIN_CATS, lambda i: (i["protein"] or 0) / i["kcal"],
+                        lambda i: (i["protein"] or 0) / i["kcal"] >= 0.06, 10)
+        carbs = role(CARB_CATS, lambda i: i["fiber"] or 0,
+                     lambda i: (i["carbs"] or 0) * 4 >= 0.55 * i["kcal"], 8)
+        vegs = role(("خضروات", "خضار"), lambda i: i["fiber"] or 0, count=6)
+        best = {}
+        for p in proteins:
+            for ap in COMBO_PROTEIN_G if p["unit"] != "piece" else (1, 2, 3):
+                sp = scaled(p, ap)
+                if sp["kcal"] > 1.2 * goal["kcal"] or (sp["protein"] or 0) < 10:
+                    continue
+                for c in carbs:
+                    if c["name"] == p["name"]:
+                        continue
+                    for ac in COMBO_CARB_G if c["unit"] != "piece" else (0.5, 1, 2, 3):
+                        sc = scaled(c, ac)
+                        base = {k: (sp[k] or 0) + (sc[k] or 0) for k in sp}
+                        if base["kcal"] > 1.4 * goal["kcal"]:
+                            continue
+                        for v in (None, *vegs):
+                            if v is None:
+                                total, names, parts = base, (p["name"], c["name"], ""), ((p, ap), (c, ac))
+                            else:
+                                sv = scaled(v, COMBO_VEG_G if v["unit"] != "piece" else 1)
+                                total = {k: base[k] + (sv[k] or 0) for k in base}
+                                names = (p["name"], c["name"], v["name"])
+                                parts = ((p, ap), (c, ac), (v, COMBO_VEG_G if v["unit"] != "piece" else 1))
+                            if not 0.75 * goal["kcal"] <= total["kcal"] <= 1.25 * goal["kcal"]:
+                                continue
+                            score = distance(total, goal) + boost(names)
+                            if names not in best or score < best[names][0]:
+                                best[names] = (score, parts)
+        chosen, used = [], {}
+        for names, (score, parts) in sorted(best.items(), key=lambda kv: (kv[1][0], kv[0])):
+            if used.get(names[0], 0) >= 2 or used.get(names[1], 0) >= 3:
+                continue          # تنويع: مش نفس البروتين أو النشا في كل النتايج
+            used[names[0]] = used.get(names[0], 0) + 1
+            used[names[1]] = used.get(names[1], 0) + 1
+            chosen.append(_entry("combo", [dict(i, amount=a, **scaled(i, a)) for i, a in parts],
+                                 goal, score))
+            if len(chosen) == limit:
+                break
+        combos = chosen
+    return dict(singles=singles, combos=combos)
 
 
 SLOTS = (
@@ -235,6 +344,14 @@ SLOTS = (
     ("سناك", 0.15, ("جبن",), (), ("فواكه",)),
     ("العشا", 0.25, ("جبن", "بيض", "أسماك"), ("عيش",), ("خضروات",)),
 )
+
+
+def _pick(pool, index):
+    """لو فيه أكل بتحبه في الدور ده بنثبت عليه ونلف بينهم بس، ولو لأ بنلف على أحسن 5."""
+    favorites = pool[pool.liked]
+    if len(favorites):
+        return favorites.iloc[index % len(favorites)]
+    return pool.iloc[index % min(len(pool), 5)]
 
 
 def _pool(foods, cats, liked, protein=False):
@@ -264,10 +381,11 @@ def _scale(row, want_kcal=None, want_protein=None):
     return min(max(5 * round(want / max(per_g, 0.01) / 5), 30), 300)
 
 
-def plan(user, foods, liked=(), variant=0):
+def plan(user, foods, liked=(), variant=0, disliked=()):
     """نظام يوم كامل بيقترب من سعرات وبروتين المستخدم. variant بيغير الأصناف."""
     goal = targets(user)
     foods = suggestable(foods)
+    foods = foods[~foods.name.isin(disliked)]
     out = []
     for n, (slot, share, prot, carb, veg) in enumerate(SLOTS):
         k, p = goal["kcal"] * share, goal["protein_min"] * share * 1.05
@@ -276,7 +394,7 @@ def plan(user, foods, liked=(), variant=0):
         vp = _pool(foods[foods.energy_kcal <= 100], veg, liked)
         if pp.empty:
             continue
-        row = pp.iloc[(variant + n) % min(len(pp), 5)]
+        row = _pick(pp, variant + n)
         amount = _scale(row, want_protein=p * 0.85)
         first = portion(row, amount)
         if first["kcal"] > 0.6 * k:
@@ -285,14 +403,14 @@ def plan(user, foods, liked=(), variant=0):
         items.append(_item(row, amount))
         spent = first["kcal"]
         if not vp.empty:
-            v = vp.iloc[(variant + n) % min(len(vp), 5)]
+            v = _pick(vp, variant + n)
             items.append(_item(v, 1 if v.unit == "piece" else 150))
             spent += items[-1]["kcal"]
         if carb and k - spent > 50:
             cp = _pool(foods[(foods.carbohydrate_g * 4 >= 0.6 * foods.energy_kcal.clip(lower=1))
                              & (foods.energy_kcal <= 400)], carb, liked)
             if not cp.empty:
-                c = cp.iloc[(variant + n) % min(len(cp), 5)]
+                c = _pick(cp, variant + n)
                 items.append(_item(c, _scale(c, want_kcal=k - spent)))
         out.append(dict(slot=slot, items=items))
     prot_kcal = sum(m["items"][0]["kcal"] for m in out)

@@ -185,3 +185,58 @@ th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line);white
 
 .log.mine li{flex-wrap:wrap}.log.mine .quick{flex:1 1 100%;margin-top:6px}.log.mine .quick input{max-width:140px}
 .log.mine .edit{flex:1 1 100%}.log.mine .edit summary{font-size:.85rem}
+
+/* تبويبات جديدة: الأكل والإعدادات */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 16px;align-items:start}
+.cards .wide-card{grid-column:1/-1}
+.panel h2 .ic{width:20px;height:20px;vertical-align:-4px;margin-inline-end:8px;color:var(--accent)}
+.big{font-family:Alexandria,sans-serif;font-size:1.7rem;font-weight:600;margin:4px 0 10px}.big small{font-family:inherit;font-size:.82rem;color:var(--muted);font-weight:400}
+.cards progress{width:100%;margin-bottom:12px}
+.slotsum{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.slotsum li{display:grid;justify-items:center;gap:2px;padding:10px 4px;border:1px solid var(--line);border-radius:8px;background:var(--sunk);font-size:.8rem}
+.slotsum .ic{width:22px;height:22px;color:var(--accent)}.slotsum b{font-size:1rem}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.actions form{margin:0}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:10px 16px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-weight:600;text-decoration:none}
+.btn .ic{width:18px;height:18px}
+.foodsum .sumline{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}.foodsum .sumline b{font-family:Alexandria,sans-serif;font-size:1.9rem}.foodsum .sumline span{color:var(--muted);font-size:.85rem}
+.slot-head{display:flex;align-items:center;gap:12px}.slot-head h2{flex:1;margin:0;font-size:1.05rem}
+.slot-kcal{font-family:Alexandria,sans-serif;font-weight:600}.slot-kcal small{color:var(--muted);font-weight:400;font-family:inherit}
+.slot .log{margin-top:10px}.slot .empty{color:var(--muted);margin:10px 0 0;font-size:.88rem}
+.doneform form{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.doneform p{margin:0;display:flex;align-items:center;gap:8px}
+.doneform.closed .ic{color:var(--accent)}
+details.saved>summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600;font-family:Alexandria,sans-serif}
+details.saved>summary small{margin-inline-start:auto;color:var(--muted);font-weight:400;font-family:inherit}
+details.saved h3{margin:18px 0 6px}
+.sheet.add{max-height:92vh;height:92vh}
+.sheet.add .sheet-body{overflow-y:auto;overscroll-behavior:contain;padding:14px 16px calc(20px + env(safe-area-inset-bottom));display:grid;gap:12px;align-content:start}
+.sheet.add .groups{margin:0}
+.sheet.add .inner{border-top:1px solid var(--line);padding-top:10px}
+.sheet.add .inner>summary{cursor:pointer;display:flex;align-items:center;gap:8px;font-weight:600}
+.sheet.add h3{margin:4px 0}
+.sheet.add #results{list-style:none;margin:0;padding:0}
+#toast{position:fixed;inset-inline:16px;bottom:84px;z-index:30;max-width:420px;margin-inline:auto;padding:11px 16px;border-radius:8px;background:var(--rail);color:#fff;font-size:.9rem;text-align:center;box-shadow:0 6px 20px #0006}
+#toast[hidden]{display:none}
+dialog#add-sheet~#toast,dialog[open]~#toast{z-index:60}
+.menu{display:grid;gap:0;padding:6px 20px}
+.menu a,.menu-out{display:flex;align-items:center;gap:14px;padding:16px 0;border-top:1px solid var(--line);text-decoration:none;color:var(--ink);background:none;width:100%;text-align:start;font-weight:500;font-size:1rem;border-inline:0;border-bottom:0;border-radius:0}
+.menu>a:first-child{border-top:0}.menu .ic{width:24px;height:24px;color:var(--accent);flex:none}
+.menu a span,.menu-out span{display:grid;gap:2px}.menu small{color:var(--muted);font-weight:400;font-size:.8rem}
+.menu form{margin:0}.menu-out{color:var(--far)}.menu-out .ic{color:var(--far)}
+
+/* دوّر على وجبة + زراير بحبه ومش بحبه */
+.findform .legend-title{display:block;font-size:.85rem;color:var(--muted);margin-bottom:6px}
+.res-title{margin:22px 0 10px;font-size:1.05rem}
+.result .log{margin-bottom:6px}.result .fit{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.chip{display:inline-flex;gap:4px;align-items:baseline;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--sunk);font-size:.8rem}
+.chip small{color:var(--muted)}.chip.ok{border-color:var(--accent);color:var(--accent)}.chip.near{border-color:var(--near)}.chip.far{border-color:var(--far)}
+.logform select,.logform .select{flex:1}
+.prefs{display:flex;gap:2px}.prefs form{margin:0}.prefs button{padding:6px}.prefs .ic{width:20px;height:20px}
+.prefs button.on{color:var(--accent)}.prefs button.on .ic{fill:currentColor}
+.missing{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--sunk)}
+.missing p{margin:0}.btn.soft{background:var(--sunk);color:var(--ink);border:1px solid var(--line)}
+.plan .slot li{display:flex;align-items:center;justify-content:space-between;gap:8px}.plan .slot ul{list-style:none;padding:0}
+
+.finder>summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600}.finder>summary small{margin-inline-start:auto;color:var(--accent);font-weight:400}
+.finder>summary .ic{width:20px;height:20px;color:var(--accent)}.finder .findform{margin-top:14px}
+.macros3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.macros3 label{min-width:0}
+.log li>.prefs{display:flex;flex:none}

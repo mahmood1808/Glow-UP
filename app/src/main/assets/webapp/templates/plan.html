@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% from "ui.html" import hidden, pref_buttons with context %}
 {% block content %}
 <div class="pagehead"><div><h1>نظام غذائي مقترح</h1></div></div>
 {% if not ready.ready %}
@@ -9,14 +11,14 @@
   <p class="muted">علّم على "سجلت كل أكلي" في آخر اليوم عشان اليوم يتحسب.</p>
 </section>
 {% else %}
-<section class="panel plan">
+<section class="panel plan" id="plan-live" data-live>
   <p class="sum"><span>سعرات اليوم <b>{{ total.kcal }}</b> من هدفك {{ goal.kcal }}</span><span>بروتين <b>{{ total.protein }}</b> جم (الحد الأدنى {{ goal.protein_min }})</span><span>ألياف <b>{{ total.fiber }}</b> جم (الحد الأدنى {{ goal.fiber_min }})</span></p>
   {% for m in meals %}
   <div class="slot"><h3>{{ m.slot }} <small>{{ m.kcal }} سعر، {{ m.protein }} جم بروتين</small></h3>
-    <ul>{% for i in m["items"] %}<li>{{ i.name }}: {{ "%g"|format(i.amount) }} {{ "واحدة" if i.unit == "piece" else "جم" }} <small>{{ i.kcal|round|int }} سعر</small></li>{% endfor %}</ul></div>
+    <ul>{% for i in m["items"] %}<li><span>{{ i.name }}: {{ "%g"|format(i.amount) }} {{ "واحدة" if i.unit == "piece" else "جم" }} <small>{{ i.kcal|round|int }} سعر</small></span>{{ pref_buttons(i.name, explicit, url_for("diet_plan", v=variant)) }}</li>{% endfor %}</ul></div>
   {% endfor %}
   <p><a href="{{ url_for('diet_plan', v=variant + 1) }}">اقتراح تاني</a></p>
-  <p class="muted">الأصناف اللي كررتها في أكلك بتتقدم الأول. النظام بيتبني على هدفك الحالي ({{ goal.kcal }} سعر)، وبيتغير لو غيرت الهدف أو حدّثت خطتك من الإحصائيات. مش بديل لأخصائي تغذية، ولو عندك مرض ما تمشيش عليه.</p>
+  <p class="muted">زرار "بحبه" بيثبّت الصنف و"اقتراح تاني" بيغيّر الباقي. زرار "مش بحبه" بيشيل الصنف ويجيب بديل. الأصناف اللي بتسجلها كتير بتتقدم لوحدها. النظام بيتبني على هدفك الحالي ({{ goal.kcal }} سعر)، وبيتغير لو غيرت الهدف أو حدّثت خطتك من الإحصائيات. مش بديل لأخصائي تغذية، ولو عندك مرض ما تمشيش عليه.</p>
 </section>
 {% endif %}
 {% endblock %}

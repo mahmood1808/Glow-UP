@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS custom_foods(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
   name TEXT NOT NULL, kcal REAL NOT NULL, unit TEXT NOT NULL,
   protein REAL, carbs REAL, fat REAL);
+CREATE TABLE IF NOT EXISTS food_prefs(
+  user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL, pref TEXT NOT NULL,
+  PRIMARY KEY(user_id, name));
 CREATE TABLE IF NOT EXISTS water_log(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL,
   ml INTEGER NOT NULL);
@@ -63,6 +66,7 @@ def init():
             ("users", "phone_steps_since", "TEXT"), ("users", "participant", "TEXT"),
             ("days", "steps_auto", "INTEGER NOT NULL DEFAULT 0"),
             ("foods_log", "sugar", "REAL"), ("foods_log", "fiber", "REAL"),
+            ("foods_log", "meal", "TEXT"),
             ("meal_items", "sugar", "REAL"), ("meal_items", "fiber", "REAL"),
             ("custom_foods", "protein", "REAL"), ("custom_foods", "carbs", "REAL"),
             ("custom_foods", "fat", "REAL")):

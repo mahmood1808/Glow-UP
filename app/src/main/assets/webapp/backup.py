@@ -8,20 +8,22 @@ import pandas as pd
 import stats
 from fitness_calc import MET, REP_EXERCISES
 
+MEALS = ("breakfast", "lunch", "dinner", "snack")
 FORMAT, RESEARCH, VERSION = "glowup-backup", "glowup-research", 1
 MACRO = ("name", "amount", "unit", "kcal", "protein", "fat", "carbs", "sugar", "fiber")
 PROFILE = ("age", "sex", "height_cm", "weight", "goal", "kcal_target", "water_target",
            "steps_target", "workout_days", "reminder", "goal_weight", "goal_start", "participant")
 TABLES = {
     "days": ("date", "weight", "steps", "food_done", "steps_auto"),
-    "foods_log": ("date", *MACRO),
+    "foods_log": ("date", *MACRO, "meal"),
     "custom_foods": ("name", "kcal", "unit", "protein", "carbs", "fat"),
     "water_log": ("date", "ml"),
     "exercise_log": ("date", "name", "amount", "unit"),
     "predictions": ("made_on", "baseline", "predicted", "method"),
+    "food_prefs": ("name", "pref"),
 }
-TEXT = {"date", "made_on", "name", "unit", "method", "sex", "goal", "reminder", "participant"}
-OPTIONAL = {"weight", "steps", "protein", "fat", "carbs", "sugar", "fiber", "goal_weight", "goal_start", "participant"}
+TEXT = {"pref", "meal", "date", "made_on", "name", "unit", "method", "sex", "goal", "reminder", "participant"}
+OPTIONAL = {"meal", "weight", "steps", "protein", "fat", "carbs", "sugar", "fiber", "goal_weight", "goal_start", "participant"}
 
 
 def export(con, user):
@@ -49,6 +51,10 @@ def clean(row, cols):
                 raise ValueError(c)
         elif c in TEXT:
             if not isinstance(v, str) or len(v) > 200:
+                raise ValueError(c)
+            if c == "meal" and v not in MEALS:
+                v = None
+            if c == "pref" and v not in ("like", "dislike"):
                 raise ValueError(c)
             if c in ("date", "made_on"):
                 date.fromisoformat(v)
@@ -88,7 +94,7 @@ def restore(con, user, data, min_kcal):
                 f"INSERT INTO {table}({key},{','.join(cols)}) VALUES({','.join('?' * (len(cols) + 1))})",
                 (owner, *values))
             for table, cols in TABLES.items():
-                for row in data[table]:
+                for row in (data.get(table, []) if table == "food_prefs" else data[table]):
                     values = clean(row, cols)
                     if table == "exercise_log":
                         known = REP_EXERCISES if row["unit"] == "rep" else MET
