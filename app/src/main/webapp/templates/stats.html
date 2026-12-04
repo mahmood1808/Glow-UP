@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block content %}
+<div class="pagehead"><div><h1>الإحصائيات</h1></div>
+  {% if week %}<p class="streak">{{ icon("flame") }}<b>{{ streak }}</b><span>يوم ورا بعض</span></p>{% endif %}</div>
+{% if not week %}<section class="panel"><p>سجل كام يوم الأول، والإحصائيات هتظهر هنا.</p></section>{% else %}
+{% if report %}
+<section class="panel report">
+  <h2>تقرير أسبوعك</h2>
+  <p class="muted"><bdi>{{ report.start }}</bdi> إلى <bdi>{{ report.end }}</bdi></p>
+  <p class="headline">{{ report.headline }}</p>
+  <ul>{% for line in report.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+  <p class="tip"><b>للأسبوع الجاي:</b> {{ report.tip }}</p>
+</section>
+{% endif %}
+<section class="panel forecast">
+  <h2>وزنك رايح على فين</h2>
+  {% if p %}
+  <dl>
+    <div class="now"><dt>متوسطك الحالي</dt><dd><b>{{ "%.1f"|format(p.now) }}</b> كجم</dd></div>
+    {% for label, value, change, hint in (("الأسبوع الجاي", p.week, p.week_change, "هامش تقريبي 0.3 كجم" if "ML" in p.method else "تقدير مبدئي"), ("بعد شهر", p.month, p.month_change, "تقدير مبدئي")) %}
+    <div><dt>{{ label }}</dt><dd><b>{{ "%.1f"|format(value) }}</b> كجم</dd>
+      <dd class="delta">{{ "نزول" if change < -0.05 else "زيادة" if change > 0.05 else "ثبات" }} <bdi dir="ltr">{{ "%.1f"|format(change|abs) }}</bdi></dd><dd class="hint">{{ hint }}</dd></div>
+    {% endfor %}
+  </dl>
+  <div id="projection" data-now="{{ p.now }}" data-week="{{ p.week }}" data-month="{{ p.month }}"></div>
+  <p class="muted">الطريقة: {{ p.method }}. الأرقام تقدير لو كملت بنفس النظام.{% if "ML" in p.method %} الموديل متدرب على بيانات simulated.{% else %} موديل ML بيشتغل بعد حوالي 4 أسابيع تسجيل منتظم.{% endif %}</p>
+  {% if p.fast %}<p class="note">معدل النزول المتوقع سريع. زود أكلك واستشير مختص.</p>{% endif %}
+  {% else %}<p>محتاجين وزن واحد على الأقل و3 أيام أكل كاملة في آخر أسبوعين.</p>{% endif %}
+</section>
+
+{% set a = accuracy %}
+<section class="panel">
+  <h2>دقة التوقعات السابقة</h2>
+  {% if a.count %}
+  <p>متوسط الخطأ <b>{{ "%.2f"|format(a.mae) }}</b> كجم على {{ a.count }} أسبوع.
+     <span class="muted">لو افترضنا إن الوزن ثابت كان الخطأ {{ "%.2f"|format(a.steady_mae) }} كجم.</span></p>
+  <div class="scroll"><table><thead><tr><th>الأسبوع لحد</th><th>توقعنا</th><th>الحقيقي</th><th>الفرق</th></tr></thead><tbody>
+  {% for r in a.rows %}<tr><td><bdi>{{ r.end }}</bdi></td><td>{{ "%.1f"|format(r.predicted) }}</td><td>{{ "%.1f"|format(r.actual) }}</td><td><bdi dir="ltr">{{ "%.2f"|format(r.error|abs) }}</bdi></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="muted">أول مقارنة هتظهر بعد ما يخلص أسبوع على أول توقع، وتكون مسجل فيه 4 أوزان على الأقل.</p>{% endif %}
+  {% if a.pending %}<p class="muted">توقع مستني نتيجته: {{ "%.1f"|format(a.pending.predicted) }} كجم للأسبوع المنتهي <bdi>{{ a.pending.end }}</bdi>.</p>{% endif %}
+</section>
+
+<div class="duo">
+<section class="panel">
+  <h2>هدف وزنك</h2>
+  {% if goal %}
+  <p class="big"><b>{{ goal.percent }}</b>% من الطريق</p>
+  <progress max="100" value="{{ goal.percent }}" aria-label="نسبة الوصول للهدف"></progress>
+  <p class="ends"><span>البداية {{ "%.1f"|format(goal.start) }}</span><span>دلوقتي {{ "%.1f"|format(goal.now) }}</span><span>الهدف {{ "%.1f"|format(goal.goal) }}</span></p>
+  {% if goal.reached %}<p>وصلت لهدفك. تقدر تغير خطتك للتثبيت.</p>
+  {% elif goal.eta %}<p>فاضل {{ "%.1f"|format(goal.left) }} كجم. بمعدلك الحالي تقريبًا {{ goal.weeks }} أسبوع، يعني حوالي <bdi>{{ goal.eta }}</bdi>.</p>
+  {% else %}<p>فاضل {{ "%.1f"|format(goal.left) }} كجم. الميعاد المتوقع بيظهر لما يبقى فيه اتجاه واضح ناحية الهدف خلال أسبوعين على الأقل.</p>{% endif %}
+  {% if goal.fast %}<p class="note">وزنك بيتغير بسرعة. راجع أكلك واستشير مختص.</p>{% endif %}
+  {% else %}<p class="muted">حدد وزن مستهدف عشان تتابع وصولك وميعاده المتوقع.</p><p><a href="{{ url_for('profile') }}">حدد هدفك من خطتي</a></p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>حرقك الفعلي</h2>
+  {% if actual.ready %}
+  <p class="big"><b>{{ actual.burn }}</b> سعر في اليوم تقريبًا</p>
+  <p class="muted">من آخر 28 يوم: متوسط أكلك {{ actual.avg_food }} سعر، ووزنك {{ "نزل" if actual.change < 0 else "زاد" }} حوالي {{ "%.1f"|format(actual.change|abs) }} كجم. المعادلة العامة مقدرة {{ actual.equation }}.</p>
+  {% if not actual.reliable %}<p class="note">الرقم أقل من المتوقع، وغالبًا فيه أكل مش متسجل. مش هنقترح تعديل على خطتك.</p>
+  {% else %}
+  <p>الهدف المقترح <b>{{ actual.target }}</b> سعر{% if actual.rate < -0.05 %}، ومعاه تنزل حوالي {{ "%.2f"|format(-actual.rate) }} كجم في الأسبوع{% elif actual.rate > 0.05 %}، ومعاه تزيد حوالي {{ "%.2f"|format(actual.rate) }} كجم في الأسبوع{% else %}، ومعاه وزنك يفضل ثابت تقريبًا{% endif %}.</p>
+  {% if actual.target != g.user.kcal_target %}
+  <form method="post" action="{{ url_for('apply_plan') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button>حدّث خطتي من {{ g.user.kcal_target }} إلى {{ actual.target }}</button></form>
+  {% else %}<p class="muted">خطتك الحالية مطابقة للمقترح.</p>{% endif %}
+  {% endif %}
+  <p class="muted">تقدير بيتأثر بدقة تسجيلك وتذبذب المية.</p>
+  {% else %}
+  <p class="muted">محتاجين 28 يوم فيهم أيام أكل كاملة وأوزان كفاية.</p>
+  {% for label, have, need in (("أيام التسجيل", actual.days, actual.need_days), ("أيام أكل كاملة", actual.food_days, actual.need_food), ("مرات الوزن", actual.weights, actual.need_weights)) %}
+  <div class="count"><span>{{ label }}</span><progress max="{{ need }}" value="{{ have }}"></progress><small>{{ have }} من {{ need }}</small></div>{% endfor %}
+  <p class="muted">ولازم 3 أوزان على الأقل في أول أسبوع وآخر أسبوع.</p>
+  {% endif %}
+</section>
+</div>
+
+{% if week_nutri %}
+<section class="panel"><h2>أكلك الصحي في آخر أيام</h2>
+  <ul class="week-rate">{% for d in week_nutri %}<li class="{{ d.level }}"><bdi>{{ d.date }}</bdi><b>{{ levels[d.level] }}</b><small>{{ d.reason }}</small></li>{% endfor %}</ul>
+</section>{% endif %}
+
+<div class="tabs" role="group" aria-label="الفترة"><button type="button" data-range="7" aria-pressed="true">آخر 7 أيام</button><button type="button" data-range="30" aria-pressed="false">آخر 30 يوم</button></div>
+
+{% for n, s in ((7, week), (30, month)) %}
+<section class="panel summary" data-panel="{{ n }}" {{ 'hidden' if n == 30 }}>
+  <div class="score"><p><b>{{ s.score }}<small>%</small></b><span>التزام على {{ s.days }} يوم</span></p>
+    <div>{% for name, v in s.parts.items() %}<div class="meter"><span>{{ name }}</span><progress max="100" value="{{ v }}"></progress><b>{{ v }}%</b></div>{% endfor %}</div></div>
+  <dl class="facts">
+    <div><dt>تغير الوزن</dt><dd><bdi dir="ltr">{{ "%+.1f"|format(s.weight_change) if s.weight_change is not none else "—" }}</bdi><small> كجم</small></dd></div>
+    <div><dt>أيام داخل نطاق الأكل</dt><dd>{{ s.food_ok }}<small> من {{ s.food_days }}، وقريب {{ s.food_near }}</small></dd></div>
+    <div><dt>متوسط الأكل</dt><dd>{{ s.avg_kcal or "—" }}<small> سعر</small></dd></div>
+    <div><dt>متوسط الحرق</dt><dd>{{ s.avg_burn }}<small> سعر</small></dd></div>
+    <div><dt>متوسط المية</dt><dd>{{ s.avg_water }}<small> مل، الهدف {{ s.water_ok }} يوم</small></dd></div>
+    <div><dt>متوسط الخطوات</dt><dd>{{ s.avg_steps or "—" }}<small> الهدف {{ s.steps_ok }} يوم</small></dd></div>
+    <div><dt>أيام التمرين</dt><dd>{{ s.train_days }}<small> أيام، {{ s.exercises }} تمرين</small></dd></div>
+  </dl>
+</section>
+{% endfor %}
+
+<div class="charts">
+<section class="panel wide"><h2>السعرات</h2><div class="chart" data-key="food" data-target="{{ g.user.kcal_target }}" data-low="{{ low }}" data-high="{{ high }}"></div>
+  <div class="legend"><span class="ok">داخل النطاق</span><span class="near">قريب</span><span class="far">بعيد</span><span class="zone">النطاق من {{ low }} إلى {{ high }}</span></div></section>
+<section class="panel wide"><h2>الوزن</h2><div class="chart" data-key="weight"></div>
+  <div class="legend"><span class="read">القراءة اليومية</span><span class="ok">متوسط 7 أيام</span></div></section>
+<section class="panel"><h2>المية (مل)</h2><div class="chart" data-key="water" data-target="{{ g.user.water_target }}"></div></section>
+<section class="panel"><h2>الخطوات</h2><div class="chart" data-key="steps" data-target="{{ g.user.steps_target }}"></div></section>
+<section class="panel wide"><h2>أيام التمرين</h2><div id="calendar" class="calendar"></div></section>
+</div>
+<script type="application/json" id="chart-data">{{ chart|tojson }}</script>
+{% endif %}
+{% endblock %}

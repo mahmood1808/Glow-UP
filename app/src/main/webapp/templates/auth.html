@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel narrow">
+  <h1>{{ "حساب جديد" if register else "تسجيل الدخول" }}</h1>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label>اسم المستخدم <input name="username" required></label>
+    <label>كلمة السر <input type="password" name="password" required></label>
+    <button>{{ "سجل" if register else "دخول" }}</button>
+  </form>
+  {% if register %}<a href="{{ url_for('login') }}">عندي حساب</a>
+  {% else %}<a href="{{ url_for('register') }}">اعمل حساب جديد</a>{% endif %}
+</section>
+{% endblock %}
