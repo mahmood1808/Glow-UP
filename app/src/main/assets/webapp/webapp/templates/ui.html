@@ -1,8 +1,0 @@
-{% from "macros.html" import icon %}
-{% macro hidden() %}<input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="date" value="{{ d.isoformat() }}">{% endmacro %}
-{% macro remove(kind, id, ajax=False) %}<form method="post" action="{{ url_for('delete', kind=kind, item=id) }}"{{ " data-ajax" if ajax }}>{{ hidden() }}<button class="ghost danger" aria-label="حذف">{{ icon("trash") }}</button></form>{% endmacro %}
-{% macro amount(r) %}{{ "%g"|format(r.amount) }} {{ {"ml": "مل", "g": "جم", "piece": "واحدة", "spoon": "معلقة صغيرة", "meal": "وجبة"}.get(r.unit, "حصة") }}{% endmacro %}
-{% macro pref_buttons(name, liked, back) %}<span class="prefs">
-  <form method="post" action="{{ url_for('set_pref') }}" data-ajax>{{ hidden() }}<input type="hidden" name="name" value="{{ name }}"><input type="hidden" name="next" value="{{ back }}"><input type="hidden" name="pref" value="{{ 'none' if name in liked else 'like' }}"><button class="ghost {{ 'on' if name in liked }}" aria-label="بحبه: {{ name }}" aria-pressed="{{ 'true' if name in liked else 'false' }}">{{ icon("like") }}</button></form>
-  <form method="post" action="{{ url_for('set_pref') }}" data-ajax>{{ hidden() }}<input type="hidden" name="name" value="{{ name }}"><input type="hidden" name="next" value="{{ back }}"><input type="hidden" name="pref" value="dislike"><button class="ghost danger" aria-label="مش بحبه: {{ name }}">{{ icon("dislike") }}</button></form>
-</span>{% endmacro %}
