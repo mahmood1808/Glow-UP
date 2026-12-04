@@ -1,0 +1,31 @@
+{% from "macros.html" import icon %}<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glow Up</title>
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="{{ 'app' if g.user else 'guest' }}"{% if g.user and g.user.reminder %} data-reminder="{{ g.user.reminder }}"{% endif %}{% if g.phone_steps is not none %} data-steps="{{ 'on' if g.phone_steps else 'off' }}"{% endif %}>
+{% include "icons.html" %}
+<header class="side">
+  <strong class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11"/><path d="M14 3a11 11 0 0 1 11 11"/><circle class="pin" cx="22" cy="6.5" r="3"/></svg><span>Glow Up</span></strong>
+  {% if g.user %}
+  <nav>
+    {% for page, ic, label, group in (("today", "today", "يومي", ("today",)), ("food_page", "bowl", "الأكل", ("food_page",)), ("statistics", "chart", "الإحصائيات", ("statistics",)), ("settings", "gear", "الإعدادات", ("settings", "profile", "data_page", "diet_plan"))) %}
+    <a href="{{ url_for(page) }}" {% if request.endpoint in group %}aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  <button type="button" id="theme" class="ghost" aria-label="تغيير المظهر">{{ icon("theme") }}</button>
+</header>
+<main>
+  {% for m in get_flashed_messages() %}<p class="note" role="status">{{ m }}</p>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

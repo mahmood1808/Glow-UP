@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="form">
+<h1>بياناتي</h1>
+<section class="panel stack">
+  <h2>نسخة احتياطية</h2>
+  <p class="muted">بياناتك متخزنة على الجهاز ده بس. احفظ نسخة كل فترة وحطها في Drive أو ابعتها لنفسك. الملف فيه كل بياناتك، فما تشاركهوش مع حد.</p>
+  <form method="get" action="{{ url_for('export_backup') }}" data-save><button class="wide">احفظ نسخة احتياطية</button></form>
+</section>
+<section class="panel stack">
+  <h2>استرجاع نسخة</h2>
+  <form method="post" action="{{ url_for('restore_backup') }}" enctype="multipart/form-data" class="stack">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label>ملف النسخة <input type="file" name="file" accept=".json,application/json" required></label>
+    <label class="check"><input type="checkbox" name="confirm" required> عارف إن بيانات الحساب الحالي هتتمسح ويتحط مكانها الملف</label>
+    <button class="soft">استرجع</button>
+  </form>
+</section>
+<section class="panel stack">
+  <h2>المشاركة في تحسين التوقع</h2>
+  {% if g.user.kcal_target %}
+  <p class="muted">تقدر تدي صاحب المشروع ملف فيه سنك ونوعك وطولك ووزنك وأهدافك، وكل يوم: الوزن والخطوات والسعرات والمية والتمارين. من غير اسمك ولا أسماء أكلك ولا التواريخ. المشاركة اختيارية، والملف ما بيتبعتش لوحده: انت اللي بتبعته. كودك في الملف ثابت عشان لو بعت ملف أحدث.</p>
+  <form method="post" action="{{ url_for('export_research') }}" class="stack" data-save>
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label class="check"><input type="checkbox" name="consent" required> موافق إن البيانات دي تتستخدم في تقييم وتدريب موديل المشروع</label>
+    <button>احفظ ملف المشاركة</button>
+  </form>
+  {% else %}<p class="muted">املا بياناتك في صفحة خطتي الأول.</p>{% endif %}
+</section>
+</div>
+{% endblock %}

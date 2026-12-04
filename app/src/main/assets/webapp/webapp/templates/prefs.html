@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% from "ui.html" import hidden with context %}
+{% block content %}
+<div class="pagehead"><div><h1>أكلي المفضل والمرفوض</h1></div></div>
+{% for title, names, back, note in (("مش بحبه", disliked, "none", "الأصناف دي مش بتظهر في البحث ولا في النظام الغذائي."), ("بحبه", liked, "none", "الأصناف دي بتتقدم في البحث والنظام. وأي أكل بتسجله كتير بيتحسب بحبه لوحده.")) %}
+<section class="panel"><h2>{{ title }}</h2><p class="muted">{{ note }}</p>
+  <ul class="log">{% for n in names %}<li><span>{{ n }}</span>
+    <form method="post" action="{{ url_for('set_pref') }}">{{ hidden() }}<input type="hidden" name="name" value="{{ n }}"><input type="hidden" name="pref" value="none"><input type="hidden" name="next" value="{{ url_for('prefs_page') }}"><button class="soft">شيله من القايمة</button></form></li>
+  {% else %}<li class="empty">لسه مفيش.</li>{% endfor %}</ul></section>
+{% endfor %}
+{% endblock %}
