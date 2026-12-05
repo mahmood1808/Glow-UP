@@ -88,7 +88,10 @@ const box = document.getElementById("food-search");
 if (box) {
   const list = document.getElementById("results"), amount = document.getElementById("amount");
   const picker = document.getElementById("picker"), chips = [...document.querySelectorAll("[data-cat]")];
-  let picked, timer, cat = "", latest = 0;
+  let picked, timer, latest = 0, controller, panelOpen = false;
+  const cats = new Set();
+  const panel = document.getElementById("cat-panel"), filterBtn = document.getElementById("filter-btn");
+  const filterCount = document.getElementById("filter-count"), active = document.getElementById("active-cats");
   const counted = f => ["serving", "piece", "spoon"].includes(f.unit);
   const per = f => ({ serving: "للحصة", piece: "للواحدة", spoon: "للمعلقة", ml: "لكل 100 مل" })[f.unit] || "لكل 100 جم";
   const sweet = document.getElementById("sweet"), spoons = document.getElementById("spoons");
@@ -108,11 +111,34 @@ if (box) {
     spoons.value = Math.min(10, Math.max(0, (Number(spoons.value) || 0) + Number(b.dataset.step)));
     preview();
   });
+  // التصنيفات ظاهرة بس لما مفيش كتابة ولا فلتر، أو لما تدوس زرار الفلتر
+  const layout = () => {
+    const typing = box.value.trim().length > 0;
+    panel.hidden = !(panelOpen || (!typing && !cats.size));
+    filterBtn.setAttribute("aria-expanded", String(!panel.hidden && panelOpen));
+    filterCount.hidden = !cats.size; filterCount.textContent = cats.size;
+    chips.forEach(x => x.setAttribute("aria-pressed", cats.has(x.dataset.cat)));
+    active.hidden = !cats.size;
+    active.replaceChildren(...[...cats].map(name => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "tag"; b.textContent = name + " ×";
+      b.setAttribute("aria-label", "شيل تصنيف " + name);
+      b.onclick = () => { cats.delete(name); layout(); search(); };
+      return b;
+    }));
+  };
   const search = async () => {
     const mine = ++latest;
-    if (!box.value.trim() && !cat) { list.replaceChildren(); return; }
-    const res = await fetch("/api/foods?" + new URLSearchParams({ q: box.value, cat }));
-    const items = await res.json();
+    layout();
+    if (!box.value.trim() && !cats.size) { list.replaceChildren(); return; }
+    if (controller) controller.abort();
+    controller = new AbortController();
+    const params = new URLSearchParams({ q: box.value });
+    cats.forEach(c => params.append("cat", c));
+    let items;
+    try {
+      items = await (await fetch("/api/foods?" + params, { signal: controller.signal })).json();
+    } catch (err) { return; }
     if (mine !== latest) return;
     list.replaceChildren(...items.map(f => {
       const li = document.createElement("li"), b = document.createElement("button");
@@ -134,14 +160,25 @@ if (box) {
       };
       li.append(b); return li;
     }));
-    if (!items.length) list.textContent = "مفيش نتايج، تقدر تضيفها بنفسك من تحت.";
+    if (!items.length) list.textContent = "مفيش نتايج. جرّب كلمة تانية أو شيل الفلتر، أو ضيفها بنفسك من تحت.";
   };
-  box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 250); });
-  chips.forEach(c => c.onclick = () => {
-    cat = cat === c.dataset.cat ? "" : c.dataset.cat;
-    chips.forEach(x => x.setAttribute("aria-pressed", x.dataset.cat === cat));
-    search();
+  box.addEventListener("input", () => {
+    if (box.value.trim()) panelOpen = false;
+    layout();
+    clearTimeout(timer); timer = setTimeout(search, 120);
   });
+  filterBtn.onclick = () => { panelOpen = !panelOpen; layout(); };
+  // دوسة التصنيف مش بتقفل الكيبورد ولا بتاخد التركيز من خانة البحث
+  chips.forEach(c => {
+    c.addEventListener("pointerdown", e => e.preventDefault());
+    c.onclick = () => {
+      cats.has(c.dataset.cat) ? cats.delete(c.dataset.cat) : cats.add(c.dataset.cat);
+      if (box.value.trim()) panelOpen = false;
+      search();
+    };
+  });
+  box.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); search(); } });
+  layout();
 }
 
 // تذكير: بيشتغل طول ما الصفحة مفتوحة

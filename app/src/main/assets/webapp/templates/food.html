@@ -100,8 +100,14 @@
 <dialog class="sheet add" id="add-sheet" aria-labelledby="add-title">
   <div class="sheet-head"><h2 id="add-title">ضيف أكل</h2><button type="button" class="link" id="add-close">إغلاق</button></div>
   <div class="sheet-body">
-    <label class="search">{{ icon("search") }}<input id="food-search" type="search" placeholder="دور على أكلة" aria-label="دور على أكلة" autocomplete="off"></label>
-    <div class="groups">
+    <div class="find-top">
+      <div class="find-row">
+        <label class="search">{{ icon("search") }}<input id="food-search" type="search" placeholder="دور على أكلة" aria-label="دور على أكلة" autocomplete="off" enterkeyhint="search"></label>
+        <button type="button" class="filter-btn" id="filter-btn" aria-expanded="false" aria-controls="cat-panel" aria-label="اختار التصنيفات">{{ icon("gear") }}<span>فلتر</span><b id="filter-count" hidden>0</b></button>
+      </div>
+      <div class="active-cats" id="active-cats" hidden></div>
+    </div>
+    <div class="groups" id="cat-panel">
       {% for name, ic, count in categories %}<button type="button" data-cat="{{ name }}" aria-pressed="false">{{ icon(ic) }}<span>{{ name }}</span><small>{{ mine|length if name == "أكلاتي" else count }}</small></button>{% endfor %}
     </div>
     <form method="post" action="{{ url_for('add_food') }}" class="row picker" id="picker" hidden data-ajax>
