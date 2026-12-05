@@ -18,6 +18,7 @@ import insights
 import ml
 import phone
 import reminders
+import search
 import stats
 from fitness_calc import MET, REP_EXERCISES, bmr, exercise_kcal, load_foods, reps_kcal
 
@@ -90,7 +91,7 @@ def create_app(test_config=None):
         db.init()
 
     foods = load_foods(BASE / "foods.csv")
-    search_names = foods.name.map(normalize)
+    food_entries = [(i, search.prepare(r["name"], r["category"])) for i, r in foods.iterrows()]
     categories = [(c, next((v for k, v in ICONS.items() if c.startswith(k)), "bowl"),
                    int((foods.category == c).sum()))
                   for c in [MINE, *foods.category.unique()]]
@@ -347,27 +348,33 @@ def create_app(test_config=None):
     @app.get("/api/foods")
     @login_required
     def api_foods():
-        words = normalize(request.args.get("q", "")).split()
-        category = request.args.get("cat", "")
-        if not words and not category:
+        text = request.args.get("q", "").strip()
+        chosen = [c for c in request.args.getlist("cat") if c]
+        if not search.tokens(text) and not chosen:
             return jsonify([])
-        matches = lambda name: all(w in normalize(name) for w in words)
+        take_mine = not chosen or MINE in chosen
+        table = [c for c in chosen if c != MINE]
         result = []
-        if category in ("", MINE):
-            rows = db.get().execute("SELECT * FROM custom_foods WHERE user_id=? ORDER BY name",
-                                    (g.user["id"],))
+        if take_mine:
+            rows = list(db.get().execute("SELECT * FROM custom_foods WHERE user_id=? ORDER BY name",
+                                         (g.user["id"],)))
+            if search.tokens(text):
+                order = search.rank(text, [(r["id"], search.prepare(r["name"])) for r in rows])
+                by_id = {r["id"]: r for r in rows}
+                rows = [by_id[i] for i in order]
             result = [dict(id=f"c{r['id']}", name=r["name"], kcal=r["kcal"], unit=r["unit"],
-                           mine=True) for r in rows if matches(r["name"])]
-        if category != MINE:
-            mask = search_names.map(lambda n: all(w in n for w in words)).astype(bool)
-            if category:
-                mask &= foods.category == category
-            found = foods[mask]
-            late = ~search_names[mask].str.startswith(" ".join(words))
-            found = found.assign(late=late).sort_values(["late", "name"])
-            result += [dict(id=str(i), name=r["name"], kcal=float(r.energy_kcal), unit=r.unit,
-                            mine=False, sweet=r.category.startswith(SWEETENABLE))
-                       for i, r in found.iterrows()]
+                           mine=True, category=MINE) for r in rows]
+        if not chosen or table:
+            allowed = [(i, e) for i, e in food_entries if not table or foods.category[i] in table]
+            if search.tokens(text):
+                order = search.rank(text, allowed)
+            else:
+                order = sorted((i for i, _ in allowed), key=lambda i: foods.name[i])
+            for i in order:
+                r = foods.loc[i]
+                result.append(dict(id=str(i), name=r["name"], kcal=float(r.energy_kcal), unit=r.unit,
+                                   mine=False, sweet=r.category.startswith(SWEETENABLE),
+                                   category=r.category))
         return jsonify(result[:80])
 
     def slot_of(form):
