@@ -69,12 +69,27 @@ def number(name, low, high, cast=float):
     return v
 
 
+MANUAL = -1
+
+
+def current_day(user):
+    """اليوم الحالي عند المستخدم: بالساعة اللي اختارها يبدأ منها اليوم، أو باليد."""
+    start = user["day_start"] if user and user["day_start"] is not None else 0
+    if start == MANUAL:
+        try:
+            return min(date.fromisoformat(user["day_current"]), date.today())
+        except (TypeError, ValueError):
+            return date.today()
+    return (datetime.now() - timedelta(hours=start)).date()
+
+
 def parse_date(text):
+    now = current_day(g.user)
     try:
         d = date.fromisoformat(text or "")
     except ValueError:
-        return date.today()
-    return max(min(d, date.today()), date.today() - timedelta(365))
+        return now
+    return max(min(d, now), now - timedelta(365))
 
 
 def create_app(test_config=None):
@@ -285,7 +300,8 @@ def create_app(test_config=None):
             rows = [r for r in food if r["meal"] == slot]
             slots.append(dict(key=slot, name=name, icon=icon_name, rows=rows,
                               kcal=round(sum(r["kcal"] or 0 for r in rows))))
-        return dict(d=d, prev=d - timedelta(1), next=d + timedelta(1), is_today=d == date.today(),
+        return dict(d=d, prev=d - timedelta(1), next=d + timedelta(1), is_today=d == current_day(g.user),
+                    new_day_ready=g.user["day_start"] == MANUAL and current_day(g.user) < date.today(),
                     day=day, food=food, totals=nutrition.totals(food), kcal_low=low, kcal_high=high,
                     status=stats.kcal_status(eaten, g.user["kcal_target"]), slots=slots,
                     other=[r for r in food if r["meal"] not in SLOT_KEYS])
@@ -343,7 +359,34 @@ def create_app(test_config=None):
     @app.get("/settings")
     @login_required
     def settings():
-        return render_template("settings.html")
+        return render_template("settings.html", start=g.user["day_start"], current=current_day(g.user))
+
+    @app.post("/settings/day")
+    @login_required
+    def day_settings():
+        try:
+            start = int(request.form.get("day_start", 0))
+        except ValueError:
+            start = 0
+        if start != MANUAL and not 0 <= start <= 11:
+            start = 0
+        con = db.get()
+        con.execute("UPDATE users SET day_start=?, day_current=? WHERE id=?", (
+            start, date.today().isoformat() if start == MANUAL else None, g.user["id"]))
+        con.commit()
+        flash("اتحفظ ميعاد اليوم الجديد")
+        return redirect(url_for("settings"))
+
+    @app.post("/day/new")
+    @login_required
+    def new_day():
+        """في الوضع اليدوي: ابدأ اليوم الجديد دلوقتي."""
+        if g.user["day_start"] == MANUAL:
+            con = db.get()
+            con.execute("UPDATE users SET day_current=? WHERE id=?", (date.today().isoformat(), g.user["id"]))
+            con.commit()
+            flash("بدأ يوم جديد")
+        return redirect(url_for("today"))
 
     @app.get("/api/foods")
     @login_required
@@ -587,7 +630,7 @@ def create_app(test_config=None):
         variant = request.args.get("v", 0, int) % 1000
         liked, disliked = food_prefs()
         meals = nutrition.plan(g.user, foods, liked, variant, disliked) if ready["ready"] else []
-        return render_template("plan.html", d=date.today(), ready=ready, meals=meals, variant=variant, liked=liked,
+        return render_template("plan.html", d=current_day(g.user), ready=ready, meals=meals, variant=variant, liked=liked,
                                explicit=explicit_likes(),
                                goal=nutrition.targets(g.user),
                                total=nutrition.plan_totals(meals) if meals else None)
@@ -686,7 +729,7 @@ def create_app(test_config=None):
     def prefs_page():
         rows = db.get().execute("SELECT name, pref FROM food_prefs WHERE user_id=? ORDER BY name",
                                 (g.user["id"],)).fetchall()
-        return render_template("prefs.html", d=date.today(), disliked=[r["name"] for r in rows if r["pref"] == "dislike"],
+        return render_template("prefs.html", d=current_day(g.user), disliked=[r["name"] for r in rows if r["pref"] == "dislike"],
                                liked=[r["name"] for r in rows if r["pref"] == "like"])
 
     @app.get("/api/reminder")
@@ -694,7 +737,7 @@ def create_app(test_config=None):
     def api_reminder():
         """التنبيه الذكي للمتصفح: نفس قواعد تطبيق الموبايل."""
         steps = phone.read(Path(app.config["STEPS_FILE"])) if app.config["ANDROID"] else {}
-        return jsonify(reminders.build(db.get(), g.user, date.today(), steps))
+        return jsonify(reminders.build(db.get(), g.user, current_day(g.user), steps))
 
     @app.post("/water")
     @login_required

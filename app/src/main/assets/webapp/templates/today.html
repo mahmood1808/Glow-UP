@@ -12,6 +12,9 @@
   {% if score %}<p class="streak">{{ icon("flame") }}<b>{{ score.streak }}</b><span>يوم ورا بعض</span></p>{% endif %}
 </div>
 
+{% if new_day_ready and is_today %}
+<form method="post" action="{{ url_for('new_day') }}" class="note remind">{{ hidden() }}{{ icon("calendar") }}<span>لسه على يوم {{ d }}. خلصت ولا لسه؟</span><button class="soft">ابدأ يوم جديد</button></form>
+{% endif %}
 {% if is_today and not done %}
 <div class="note remind">{{ icon("bell") }}<span>{% if not food %}أكلت إيه النهارده؟ سجله عشان نعرف أخدت كام سعر.{% else %}لما تخلص أكل النهارده علّم على "سجلت كل أكلي".{% endif %}</span><button type="button" id="notify" class="link">فعّل التذكير</button></div>
 {% endif %}

@@ -64,6 +64,7 @@ def init():
     for table, column, kind in (
             ("users", "goal_weight", "REAL"), ("users", "goal_start", "REAL"),
             ("users", "phone_steps_since", "TEXT"), ("users", "participant", "TEXT"),
+            ("users", "day_start", "INTEGER NOT NULL DEFAULT 0"), ("users", "day_current", "TEXT"),
             ("days", "steps_auto", "INTEGER NOT NULL DEFAULT 0"),
             ("foods_log", "sugar", "REAL"), ("foods_log", "fiber", "REAL"),
             ("foods_log", "meal", "TEXT"),

@@ -9,4 +9,18 @@
   <a href="{{ url_for('data_page') }}">{{ icon("bookmark") }}<span>بياناتي<small>نسخة احتياطية واسترجاع</small></span></a>
   <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="menu-out">{{ icon("logout") }}<span>خروج</span></button></form>
 </section>
+<section class="panel">
+  <h2>اليوم الجديد يبدأ إمتى؟</h2>
+  <form method="post" action="{{ url_for('day_settings') }}" class="grid">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label>بداية اليوم
+      <select name="day_start">
+        <option value="0" {{ 'selected' if not start }}>12 بعد نص الليل (الافتراضي)</option>
+        {% for h in range(1, 12) %}<option value="{{ h }}" {{ 'selected' if start == h }}>{{ h }} الصبح</option>{% endfor %}
+        <option value="-1" {{ 'selected' if start == -1 }}>يدوي: أنا اللي أبدأ اليوم الجديد</option>
+      </select></label>
+    <small class="wide">لو سهران بعد 12، اختار ساعة زي 6 الصبح وكل اللي تسجله قبلها يفضل على اليوم القديم. ولو اخترت يدوي هيفضل اليوم مفتوح لحد ما تدوس "ابدأ يوم جديد". اليوم الحالي عندك: {{ current }}.</small>
+    <button class="wide">احفظ</button>
+  </form>
+</section>
 {% endblock %}
