@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% from "ui.html" import hidden, remove with context %}
+{% block content %}
+{% set w = work %}
+<div class="pagehead">
+  <div><h1>التمرين</h1>
+    <p class="datebar"><a href="?date={{ prev }}">اليوم السابق</a><bdi>{{ d }}</bdi>{% if not is_today %}<a href="?date={{ next }}">اليوم التالي</a>{% endif %}</p></div>
+</div>
+
+<div id="work-live" data-live>
+  <section class="panel workday {{ 'on' if w['items'] }}">
+    <div class="wd-head">
+      <p class="wd-num"><b>{{ w.kcal|round|int }}</b><span>سعر حرقتها بالتمرين</span></p>
+      <ul class="wd-facts"><li><b>{{ w['items']|length }}</b><span>تمرين</span></li><li><b>{{ w.minutes|round|int }}</b><span>دقيقة</span></li>{% if w.sets %}<li><b>{{ w.sets }}</b><span>مجموعة</span></li>{% endif %}</ul>
+    </div>
+    {% if w.train %}
+    <div class="trainnote" role="status">{{ icon("flame") }}<div><b>يوم تمرين: هدف أكلك النهارده {{ target }} سعر</b>
+      <p>{{ base_target }} الأساسي + {{ w.train.kcal }} عشان التمرين{% if w.train.strength %}، والبروتين {{ w.train.protein }} جم زيادة لعضلاتك{% endif %}.</p></div>
+      <a class="btn soft" href="{{ url_for('food_page', date=d.isoformat()) }}">{{ icon("bowl") }}الأكل</a></div>
+    {% elif not w['items'] %}<p class="muted">لسه مسجلتش تمرين. اختار من تحت، أو شغّل روتين من روتيناتك.</p>{% endif %}
+    {% if w['items'] %}
+    <ul class="exlog">{% for r in w['items'] %}
+      <li><span><b>{{ r.name }}</b><small>{{ r.label }}، حرق حوالي {{ r.kcal|round|int }} سعر</small></span>{{ remove('exercise', r.id, True) }}</li>{% endfor %}
+    </ul>
+    <details class="inner" id="save-routine"><summary>{{ icon("bookmark") }}احفظ تمارين اليوم كروتين</summary>
+      <form method="post" action="{{ url_for('routine_from_day') }}" class="row" data-ajax>{{ hidden() }}
+        <input name="name" maxlength="60" placeholder="اسم الروتين، مثلا: يوم الرجل" aria-label="اسم الروتين" required><button>احفظ</button></form></details>
+    {% endif %}
+  </section>
+
+  <section class="routines" aria-label="روتيناتي">
+    <div class="sec-head"><h2>{{ icon("list") }}روتيناتي</h2></div>
+    {% if routines %}
+    <div class="rcards">{% for r in routines %}
+      <article class="rcard"><a class="rname" href="{{ url_for('routine_page', rid=r.id, date=d.isoformat()) }}"><b>{{ r.name }}</b><small>{{ r.n }} تمارين، حوالي {{ r.est }} سعر</small></a>
+        <form method="post" action="{{ url_for('routine_log', rid=r.id) }}" data-ajax>{{ hidden() }}<button>{{ icon("play") }}سجّله النهارده</button></form></article>{% endfor %}
+    </div>
+    {% else %}<p class="muted empty-r">اعمل روتين مرة واحدة (زي يوم الرجل أو الصدر) وسجله بدوسة كل مرة. من أي تمرين دوس "ضيف لروتين"، أو سجل تمارين النهارده واحفظها كروتين.</p>{% endif %}
+  </section>
+</div>
+
+<section class="browser" id="browser" data-weight="{{ weight_kg }}" data-date="{{ d.isoformat() }}">
+  <div class="modes" role="tablist" aria-label="نوع التمرين">
+    {% for key, label, ic in modes %}<button type="button" role="tab" data-mode="{{ key }}" aria-selected="false">{{ icon(ic) }}<span>{{ label }}</span><small>{{ mode_counts[key] }}</small></button>{% endfor %}
+  </div>
+  {% if recent %}<div class="recent"><small>آخر تمارينك</small><div class="rec-row">{% for n in recent %}<button type="button" class="tag" data-pick="{{ n }}">{{ n }}</button>{% endfor %}</div></div>{% endif %}
+  <label class="search">{{ icon("search") }}<input id="ex-search" type="search" placeholder="دور على تمرين أو عضلة" aria-label="دور على تمرين" autocomplete="off" enterkeyhint="search"></label>
+  <div class="pills" id="ex-groups" role="group" aria-label="التصنيفات"></div>
+  <ul id="ex-results" class="exresults"></ul>
+</section>
+
+<div id="week-live" data-live>
+{% if week or train_days %}
+<section class="panel weekbal"><h2>{{ icon("chart") }}آخر 7 أيام</h2>
+  <p class="muted">اتمرنت {{ train_days }} يوم{% if g.user.workout_days %} من {{ g.user.workout_days }} في خطتك{% endif %}. المجموعات لكل عضلة:</p>
+  {% if week %}{% set top = week[0][1] %}<ul class="bars">{% for name, n in week %}<li><span>{{ name }}</span><i style="--w:{{ 100 * n / top }}%"></i><b>{{ n }}</b></li>{% endfor %}</ul>
+  {% else %}<p class="muted">سجل تمارين بالمجموعات والعدّات وهنوزعها هنا على العضلات.</p>{% endif %}
+</section>
+{% endif %}
+</div>
+
+<dialog class="sheet add exsheet" id="ex-sheet" aria-labelledby="ex-title">
+  <div class="sheet-head"><h2 id="ex-title">تمرين</h2><button type="button" class="link" id="ex-close">إغلاق</button></div>
+  <div class="sheet-body">
+    <div class="exmeta" id="ex-meta"></div>
+    <p class="exlast" id="ex-last" hidden></p>
+    <form method="post" action="{{ url_for('workout_log') }}" id="ex-form" data-ajax class="exform">
+      {{ hidden() }}<input type="hidden" name="name" id="ex-name">
+      <div class="fields" id="ex-reps">
+        <label>مجموعات<input type="number" name="sets" id="ex-sets" min="1" max="30" inputmode="numeric" value="3"></label>
+        <label>عدّات<input type="number" name="reps" id="ex-repcount" min="1" max="300" inputmode="numeric" value="10"></label>
+        <label>وزن (كجم)<input type="number" name="load" id="ex-load" min="0" max="500" step="any" inputmode="decimal" placeholder="0"></label>
+      </div>
+      <div class="fields one" id="ex-time" hidden><label>المدة بالدقايق<input type="number" name="minutes" id="ex-minutes" min="1" max="600" inputmode="numeric" value="20"></label></div>
+      <fieldset class="segmented intensity"><legend>الشدة</legend>
+        <label><input type="radio" name="intensity" value="normal" checked><span>عادية</span></label>
+        <label><input type="radio" name="intensity" value="high"><span>عالية</span></label></fieldset>
+      <details class="inner" id="ex-more"><summary>{{ icon("timer") }}الراحة بين المجموعات</summary>
+        <label class="rest">بالثواني<input type="number" name="rest" id="ex-rest" min="0" max="600" inputmode="numeric" value="60"></label></details>
+      <p class="expreview" id="ex-preview"></p>
+      <div class="exbtns"><button>سجّل دلوقتي</button></div>
+      <details class="inner" id="ex-routine"><summary>{{ icon("bookmark") }}ضيف لروتين</summary>
+        <div class="row">
+          <span id="rt-select" data-live><select name="routine" aria-label="الروتين"><option value="new">روتين جديد</option>{% for r in routines %}<option value="{{ r.id }}">{{ r.name }}</option>{% endfor %}</select></span>
+          <input name="new_name" maxlength="60" placeholder="اسم الروتين الجديد" aria-label="اسم الروتين الجديد">
+          <button class="soft" formaction="{{ url_for('routine_add') }}">ضيف</button></div></details>
+    </form>
+    <details class="inner" id="ex-how"><summary>{{ icon("target") }}الأداء الصح</summary><p id="ex-how-text"></p><p class="muted" id="ex-mistakes"></p></details>
+    <div class="alts" id="ex-alts"></div>
+  </div>
+</dialog>
+{% endblock %}

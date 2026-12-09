@@ -378,6 +378,146 @@ if (addSheet && addSheet.showModal) {
   addSheet.addEventListener("close", () => { if (toast) { document.body.append(toast); toast.hidden = true; } });
 }
 
+
+// قسم التمرين: وضع (جيم/بيت/رياضة) + تصنيفات + بحث + شيت التسجيل
+const browser = document.getElementById("browser");
+if (browser) {
+  const box = document.getElementById("ex-search"), list = document.getElementById("ex-results");
+  const pills = document.getElementById("ex-groups"), sheet = document.getElementById("ex-sheet");
+  const modeBtns = [...browser.querySelectorAll("[data-mode]")];
+  const weight = Number(browser.dataset.weight) || 70;
+  let mode = "gym", picked, timer, latest = 0, controller, cache = {};
+  const groups = new Set();
+  try { const saved = localStorage.getItem("wmode"); if (["gym", "home", "sport"].includes(saved)) mode = saved; } catch (e) {}
+  const levelClass = { "مبتدئ": "lv1", "متوسط": "lv2", "متقدم": "lv3" };
+  const sel = id => document.getElementById(id);
+
+  const renderPills = items => {
+    pills.replaceChildren(...items.map(g => {
+      const b = document.createElement("button");
+      b.type = "button"; b.dataset.group = g.name;
+      b.setAttribute("aria-pressed", groups.has(g.name));
+      b.textContent = g.name; const n = document.createElement("small"); n.textContent = g.count; b.append(n);
+      b.addEventListener("pointerdown", e => e.preventDefault());
+      b.onclick = () => { groups.has(g.name) ? groups.delete(g.name) : groups.add(g.name); search(); };
+      return b;
+    }));
+  };
+  const row = f => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    const name = document.createElement("span"), meta = document.createElement("small"), lv = document.createElement("em");
+    b.type = "button"; name.textContent = f.name;
+    meta.textContent = [f.group, f.equipment !== "بدون" ? f.equipment : "", f.kind === "time" ? "بالدقايق" : ""].filter(Boolean).join("، ");
+    lv.textContent = f.level; lv.className = levelClass[f.level] || "";
+    const left = document.createElement("div"); left.append(name, meta); b.append(left, lv);
+    b.onclick = () => open(f);
+    li.append(b); return li;
+  };
+  const search = async (all = false) => {
+    const mine = ++latest;
+    modeBtns.forEach(m => m.setAttribute("aria-selected", m.dataset.mode === mode && !all));
+    if (controller) controller.abort();
+    controller = new AbortController();
+    const params = new URLSearchParams({ q: box.value, mode: all === true ? "all" : mode });
+    if (all !== true) groups.forEach(g => params.append("group", g));
+    const browsing = !box.value.trim() && !groups.size;
+    if (browsing) params.set("limit", 12);
+    let data;
+    try { data = await (await fetch("/api/exercises?" + params, { signal: controller.signal })).json(); }
+    catch (e) { return; }
+    if (mine !== latest) return;
+    data.items.forEach(f => cache[f.name] = f);
+    if (all !== true) { [...groups].forEach(g => { if (!data.groups.some(x => x.name === g)) groups.delete(g); }); renderPills(data.groups); }
+    else pills.replaceChildren();
+    list.replaceChildren(...data.items.map(row));
+    if (browsing && data.total > data.items.length) {
+      const li = document.createElement("li"); li.className = "none";
+      li.textContent = `اختار عضلة من فوق أو اكتب اسم تمرين عشان تشوف الباقي (${data.total} تمرين في القسم ده).`;
+      list.append(li);
+    }
+    if (!data.items.length) {
+      const li = document.createElement("li"); li.className = "none";
+      li.textContent = "مفيش نتايج في القسم ده. ";
+      if (all !== true && box.value.trim()) {
+        const b = document.createElement("button"); b.type = "button"; b.className = "link"; b.textContent = "دوّر في كل الأقسام";
+        b.onclick = () => search(true); li.append(b);
+      }
+      list.append(li);
+    }
+  };
+  modeBtns.forEach(m => m.onclick = () => {
+    mode = m.dataset.mode; groups.clear();
+    try { localStorage.setItem("wmode", mode); } catch (e) {}
+    search();
+  });
+  box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 130); });
+  box.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); search(); } });
+
+  // شيت التمرين
+  const preview = () => {
+    if (!picked) return;
+    const high = sheet.querySelector("input[name=intensity]:checked").value === "high";
+    const met = high ? picked.met_high : picked.met;
+    let minutes;
+    if (picked.kind === "time") minutes = Number(sel("ex-minutes").value) || 0;
+    else minutes = (Number(sel("ex-sets").value) || 0) * ((Number(sel("ex-repcount").value) || 0) * picked.secs + (Number(sel("ex-rest").value) || 0)) / 60;
+    const kcal = Math.max(met - 1, 0) * weight * minutes / 60;
+    sel("ex-preview").textContent = kcal ? `حرق تقديري حوالي ${Math.round(kcal)} سعر في ${Math.round(minutes)} دقيقة` : "";
+  };
+  const chip = (text, cls) => { const s = document.createElement("span"); s.textContent = text; if (cls) s.className = cls; return s; };
+  const open = async f => {
+    picked = f; cache[f.name] = f;
+    sel("ex-title").textContent = f.name;
+    sel("ex-name").value = f.name;
+    sel("ex-meta").replaceChildren(...[f.english && chip(f.english, "en"), chip(f.muscle), ...f.helpers.slice(0, 3).map(h => chip(h, "aux")),
+      f.equipment !== "بدون" && chip(f.equipment), chip(f.level, levelClass[f.level])].filter(Boolean));
+    const timeKind = f.kind === "time";
+    sel("ex-reps").hidden = timeKind; sel("ex-time").hidden = !timeKind;
+    sel("ex-more").hidden = timeKind;
+    sel("ex-load").placeholder = f.weighted ? "كجم" : "جسمك";
+    sheet.querySelector("input[name=intensity][value=normal]").checked = true;
+    sel("ex-how-text").textContent = f.how || ""; sel("ex-mistakes").textContent = f.mistakes ? "غلطات شائعة: " + f.mistakes : "";
+    sel("ex-how").hidden = !f.how; sel("ex-how").open = false; sel("ex-routine").open = false;
+    const alts = [["أسهل", f.easier], ["أصعب", f.harder]].filter(a => a[1]);
+    sel("ex-alts").replaceChildren(...alts.map(([label, n]) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "soft"; b.textContent = `${label}: ${n}`;
+      b.onclick = async () => {
+        if (!cache[n]) { const r = await (await fetch("/api/exercises?name=" + encodeURIComponent(n))).json(); if (r[0]) cache[n] = r[0]; }
+        if (cache[n]) open(cache[n]);
+      };
+      return b;
+    }));
+    sel("ex-last").hidden = true;
+    preview();
+    if (!sheet.open) sheet.showModal();
+    try {
+      const r = await (await fetch("/api/exercise/last?name=" + encodeURIComponent(f.name))).json();
+      if (picked !== f || !r.last.length) return;
+      const l = r.last[0];
+      if (l.sets) {
+        sel("ex-sets").value = l.sets; sel("ex-repcount").value = l.reps; sel("ex-load").value = l.load || "";
+      } else if (l.minutes) sel("ex-minutes").value = Math.round(l.minutes);
+      const what = l.sets ? `${l.sets} × ${l.reps}${l.load ? " بوزن " + l.load + " كجم" : ""}` : `${Math.round(l.minutes)} دقيقة`;
+      sel("ex-last").textContent = `آخر مرة (${l.date.slice(5)}): ${what}` + (r.best_load ? `، أعلى وزن ${r.best_load} كجم` : "");
+      sel("ex-last").hidden = false; preview();
+    } catch (e) {}
+  };
+  sheet.addEventListener("input", preview);
+  sel("ex-close").onclick = () => sheet.close();
+  sheet.addEventListener("click", e => { if (e.target === sheet) sheet.close(); });
+  sel("ex-form").addEventListener("ajax-done", () => { sheet.close(); const t = document.getElementById("toast"); if (t) document.body.append(t); });
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-pick]");
+    if (!t) return;
+    const name = t.dataset.pick;
+    (async () => {
+      if (!cache[name]) { const r = await (await fetch("/api/exercises?name=" + encodeURIComponent(name))).json(); if (r[0]) cache[name] = r[0]; }
+      if (cache[name]) open(cache[name]);
+    })();
+  });
+  search();
+}
+
 // تحديث أجزاء الصفحة (data-live) من نتيجة الإرسال بدل ما نعيد تحميل الصفحة كلها
 const swapLive = html => {
   const doc = new DOMParser().parseFromString(html, "text/html");
@@ -402,7 +542,7 @@ document.addEventListener("submit", async e => {
   const button = e.submitter;
   if (button) button.disabled = true;
   try {
-    const res = await fetch(form.getAttribute("action"), { method: "POST", body });
+    const res = await fetch((button && button.formAction) || form.getAttribute("action"), { method: "POST", body });
     if (!res.ok) throw new Error(res.status);
     swapLive(await res.text());
     form.dispatchEvent(new CustomEvent("ajax-done"));

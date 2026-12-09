@@ -35,13 +35,41 @@ FIBER_CATS = ("خضروات", "فواكه", "بقوليات", "خضار")
 CARB_CATS = ("حبوب", "عيش", "بقوليات")
 
 
+TRAIN_SHARE = {"lose": 0.5, "keep": 0.75, "gain": 1.0}   # نسبة الحرق اللي بنرجّعها في الأكل
+TRAIN_CARB_SHARE = (0.50, 0.65)
+
+
+def training(user, kcal, minutes, sets):
+    """تعديل هدف اليوم لو فيه تمرين: سعرات زيادة، بروتين أعلى بعد تمارين الحديد، وكارب أعلى."""
+    from exercises import MIN_EXTRA_KCAL
+    if kcal < MIN_EXTRA_KCAL:
+        return None
+    extra = min(kcal * TRAIN_SHARE[user["goal"]], 0.35 * user["kcal_target"])
+    strength = sets >= 6
+    return dict(kcal=int(round(extra / 10) * 10), burn=round(kcal), minutes=round(minutes), sets=int(sets),
+                strength=strength, protein=round(user["weight"] * PROTEIN_PER_KG[user["goal"]] * 0.1) if strength else 0,
+                carb_boost=minutes >= 30 or kcal >= 200)
+
+
+def for_day(user, train):
+    """نسخة من المستخدم بهدف اليوم (لو فيه تمرين)."""
+    out = dict(user)
+    if train:
+        out["kcal_target"] = user["kcal_target"] + train["kcal"]
+        out["train"] = train
+    return out
+
+
 def targets(user):
     kcal, weight = user["kcal_target"], user["weight"]
+    train = user["train"] if "train" in user.keys() else None
+    carb_share = TRAIN_CARB_SHARE if train and train["carb_boost"] else CARB_SHARE
+    protein_min = round(weight * PROTEIN_PER_KG[user["goal"]]) + (train["protein"] if train else 0)
     return dict(
-        kcal=kcal,
-        protein_min=round(weight * PROTEIN_PER_KG[user["goal"]]),
-        protein_max=round(weight * PROTEIN_MAX_PER_KG),
-        carbs=tuple(round(kcal * s / 4) for s in CARB_SHARE),
+        kcal=kcal, train=train, carb_share=carb_share,
+        protein_min=protein_min,
+        protein_max=max(round(weight * PROTEIN_MAX_PER_KG), protein_min + 10),
+        carbs=tuple(round(kcal * s / 4) for s in carb_share),
         fat=tuple(round(kcal * s / 9) for s in FAT_SHARE),
         sugar_max=round(kcal * SUGAR_MAX_SHARE / 4),
         fiber_min=round(FIBER_PER_1000 * kcal / 1000))
@@ -92,10 +120,12 @@ def verdict(user, t, min_kcal):
                       else f"البروتين {round(p)} جم، أكتر من اللازم ({pmax} جم)"))
 
     c = share(t["carbs"], 4)
-    state = _band(c, *CARB_SHARE, 0.05)
+    cs = goal["carb_share"]
+    cr = f"{round(100 * cs[0])}-{round(100 * cs[1])}%"
+    state = _band(c, *cs, 0.05)
     items.append(dict(key="carbs", label="الكارب", state=state, value=round(100 * c),
-                      target="45-60%", say=f"الكارب {round(100 * c)}% من أكلك، "
-                      + ("أعلى من المناسب (45-60%)" if c > CARB_SHARE[1] else "أقل من المناسب (45-60%)")))
+                      target=cr, say=f"الكارب {round(100 * c)}% من أكلك، "
+                      + (f"أعلى من المناسب ({cr})" if c > cs[1] else f"أقل من المناسب ({cr})")))
     f = share(t["fat"], 9)
     state = _band(f, *FAT_SHARE, 0.05)
     items.append(dict(key="fat", label="الدهون", state=state, value=round(100 * f),

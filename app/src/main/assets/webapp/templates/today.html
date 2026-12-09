@@ -2,7 +2,7 @@
 {% from "macros.html" import icon %}
 {% from "ui.html" import hidden, remove with context %}
 {% block content %}
-{% set target = g.user.kcal_target %}
+
 {% set eaten = totals.kcal|round|int %}
 {% set steps = day.steps if day and day.steps is not none else 0 %}
 {% set done = day and day.food_done %}
@@ -29,7 +29,7 @@
     <i class="zone" style="inset-inline-start:{{ 100 * kcal_low / scale }}%;width:{{ 100 * (kcal_high - kcal_low) / scale }}%"></i>
     <i class="fill" style="width:{{ 100 * eaten / scale }}%"></i>
   </div>
-  <p class="range">النطاق المناسب من <b>{{ kcal_low }}</b> إلى <b>{{ kcal_high }}</b> سعر، وهدفك {{ target }}</p>
+  <p class="range">النطاق المناسب من <b>{{ kcal_low }}</b> إلى <b>{{ kcal_high }}</b> سعر، وهدفك {{ target }}{% if work.train %} (الأساسي {{ base_target }} + {{ work.train.kcal }} للتمرين){% endif %}</p>
   <ul class="slotsum">{% for s in slots %}<li>{{ icon(s.icon) }}<span>{{ s.name }}</span><b>{{ s.kcal }}</b></li>{% endfor %}</ul>
   {% if other %}<p class="muted">ومعاهم {{ other|sum(attribute="kcal")|round|int }} سعر متسجلين قبل تقسيم الوجبات.</p>{% endif %}
   {% if nutri.verdict %}<div class="dayrate {{ nutri.verdict.level }}" role="status"><b>{{ nutri.levels[nutri.verdict.level] }}</b><p>{{ nutri.verdict.reason }}</p></div>{% endif %}
@@ -73,17 +73,12 @@
   {% if water %}<details><summary>سجل المية ({{ water|length }})</summary><ul class="log">{% for r in water %}<li><span>{{ r.ml }} مل</span>{{ remove('water', r.id) }}</li>{% endfor %}</ul></details>{% endif %}
 </section>
 
-<section class="panel">
-  <h2>{{ icon("dumbbell") }}التمارين</h2>
-  <form method="post" action="{{ url_for('add_exercise') }}" class="row">
-    {{ hidden() }}
-    <select name="name" aria-label="التمرين">
-      <optgroup label="بالدقايق">{% for n in met %}<option>{{ n }}</option>{% endfor %}</optgroup>
-      <optgroup label="بالعدّة">{% for n in rep_ex %}<option>{{ n }}</option>{% endfor %}</optgroup>
-    </select>
-    <input type="number" name="amount" min="1" placeholder="دقايق أو عدد" aria-label="دقايق أو عدد" required><button>ضيف</button>
-  </form>
-  <ul class="log">{% for r in exercises %}<li><span>{{ r.name }}<small>{{ r.amount|int }} {{ "عدّة" if r.unit=="rep" else "دقيقة" }}، حرق حوالي {{ r.kcal|round|int }} سعر</small></span>{{ remove('exercise', r.id) }}</li>{% else %}<li class="empty">لسه مفيش تمرين النهارده.</li>{% endfor %}</ul>
+<section class="panel workcard">
+  <h2>{{ icon("dumbbell") }}التمرين</h2>
+  {% if work['items'] %}<p class="big">{{ work.kcal|round|int }}<small> سعر حرقتها، {{ work['items']|length }} تمرين في {{ work.minutes|round|int }} دقيقة</small></p>
+  {% if work.train %}<p class="muted">هدف أكلك النهارده {{ target }} سعر بدل {{ base_target }} عشان تمرينك.</p>{% endif %}
+  {% else %}<p class="muted">لسه مفيش تمرين النهارده.</p>{% endif %}
+  <a class="btn" href="{{ url_for('workout_page', date=d.isoformat()) }}">{{ icon("plus") }}{{ "افتح التمرين" if work['items'] else "سجل تمرين" }}</a>
 </section>
 
 {% if score %}<section class="panel wide-card"><h2>إنجازاتك</h2><ul class="badges">

@@ -4,8 +4,9 @@ import numpy as np
 import pandas as pd
 
 import db
+import nutrition
 import phone
-from fitness_calc import REP_EXERCISES, daily_burn
+from fitness_calc import REP_EXERCISES, daily_burn, exercise_kcal, reps_kcal
 
 KCAL_OK = 0.10      # داخل النطاق: اليوم محسوب كامل
 KCAL_NEAR = 0.20    # قريب من النطاق: نص يوم
@@ -53,9 +54,14 @@ def history(user, end=None):
         steps = day["steps"] if day and day["steps"] is not None else np.nan
         if not np.isnan(weight):
             weight_for_burn = weight
-        timed, reps, minutes = [], [], 0.0
+        timed, reps, minutes, extra, sets, extra_steps = [], [], 0.0, 0.0, 0, 0.0
         for r in ex.get(d, []):
-            if r["unit"] == "rep":
+            if r["kcal"] is not None:           # تمرين من القسم الجديد: السعرات متحسوبة وقت التسجيل
+                extra += r["kcal"]
+                minutes += r["minutes"] or 0
+                sets += r["sets"] or 0
+                extra_steps += phone.CADENCE.get(r["name"], 0) * (r["minutes"] or 0)
+            elif r["unit"] == "rep":
                 reps.append((r["name"], r["amount"]))
                 minutes += r["amount"] * REP_EXERCISES[r["name"]][1] / 60
             else:
@@ -65,12 +71,17 @@ def history(user, end=None):
                       age=user["age"], sex=user["sex"])
         net_steps = steps
         if day and day["steps_auto"] and not np.isnan(steps):
-            counted = sum(phone.CADENCE.get(name, 0) * amount for name, amount in timed)
+            counted = sum(phone.CADENCE.get(name, 0) * amount for name, amount in timed) + extra_steps
             net_steps = max(steps - counted, 0)
-        burn = daily_burn(person, 0 if np.isnan(net_steps) else net_steps, timed, reps)
+        burn = daily_burn(person, 0 if np.isnan(net_steps) else net_steps, timed, reps) + extra
+        ex_kcal = extra + sum(exercise_kcal(n, m, weight_for_burn) for n, m in timed) \
+            + sum(reps_kcal(n, c, weight_for_burn) for n, c in reps)
+        train = nutrition.training(user, ex_kcal, minutes, sets)
+        target = user["kcal_target"] + (train["kcal"] if train else 0)
         done = bool(day and day["food_done"])
         rows.append(dict(
             day=i, date=d, weight=weight, steps=steps, net_steps=net_steps, minutes=minutes, burn=burn,
+            ex_kcal=ex_kcal, sets=sets, target=target,
             eaten=food.get(d, 0.0),
             # للتوقع: الأيام اللي أكلها متسجل كامل بس
             food=food.get(d, 0.0) if done and d in food else np.nan,
@@ -85,8 +96,8 @@ def summary(h, user, n):
         return None
     w = h.iloc[-n:]
     fed = w.dropna(subset=["food"])
-    target = user["kcal_target"]
-    marks = [kcal_status(v, target) for v in fed.food]
+    targets = fed.target if "target" in fed else [user["kcal_target"]] * len(fed)
+    marks = [kcal_status(v, t) for v, t in zip(fed.food, targets)]
     food_ok, food_near = marks.count("ok"), marks.count("near")
     water_ok = int((w.water >= user["water_target"]).sum())
     steps_ok = int((w.steps >= user["steps_target"]).sum())

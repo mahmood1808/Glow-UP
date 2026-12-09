@@ -14,7 +14,7 @@
   <strong class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11"/><path d="M14 3a11 11 0 0 1 11 11"/><circle class="pin" cx="22" cy="6.5" r="3"/></svg><span>Glow Up</span></strong>
   {% if g.user %}
   <nav>
-    {% for page, ic, label, group in (("today", "today", "يومي", ("today",)), ("food_page", "bowl", "الأكل", ("food_page",)), ("statistics", "chart", "الإحصائيات", ("statistics",)), ("settings", "gear", "الإعدادات", ("settings", "profile", "data_page", "diet_plan"))) %}
+    {% for page, ic, label, group in (("today", "today", "يومي", ("today",)), ("food_page", "bowl", "الأكل", ("food_page",)), ("workout_page", "dumbbell", "التمرين", ("workout_page", "routine_page")), ("statistics", "chart", "الإحصائيات", ("statistics",)), ("settings", "gear", "الإعدادات", ("settings", "profile", "data_page", "diet_plan"))) %}
     <a href="{{ url_for(page) }}" {% if request.endpoint in group %}aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>
     {% endfor %}
   </nav>

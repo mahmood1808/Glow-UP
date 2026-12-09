@@ -2,7 +2,7 @@
 {% from "macros.html" import icon %}
 {% from "ui.html" import hidden, remove, amount with context %}
 {% block content %}
-{% set target = g.user.kcal_target %}
+
 {% set eaten = totals.kcal|round|int %}
 {% set done = day and day.food_done %}
 {% set gl = nutri.goal %}
@@ -20,6 +20,7 @@
       <i class="zone" style="inset-inline-start:{{ 100 * kcal_low / scale }}%;width:{{ 100 * (kcal_high - kcal_low) / scale }}%"></i>
       <i class="fill" style="width:{{ 100 * eaten / scale }}%"></i>
     </div>
+    {% if work.train %}<p class="traintag">{{ icon("dumbbell") }}<span>يوم تمرين: هدفك {{ target }} سعر (الأساسي {{ base_target }} + {{ work.train.kcal }} للتمرين){% if work.train.strength %}، والبروتين {{ nutri.goal.protein_min }}+ جم{% endif %}</span></p>{% endif %}
   </section>
 
   {% for s in slots %}

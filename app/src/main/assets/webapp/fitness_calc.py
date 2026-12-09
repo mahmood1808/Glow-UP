@@ -75,13 +75,13 @@ def steps_kcal(steps, weight, height_cm):
     return km * weight * 0.5
 
 
-def daily_burn(user, steps=0, exercises=(), reps=()):
+def daily_burn(user, steps=0, exercises=(), reps=(), extra=0.0):
     """exercises = [(اسم التمرين, الدقايق), ...]  reps = [(اسم التمرين, العدد), ...]"""
     base = bmr(**user) * ACTIVITY_FACTOR
     walk = steps_kcal(steps, user["weight"], user["height_cm"])
     sport = sum(exercise_kcal(n, m, user["weight"]) for n, m in exercises)
     sport += sum(reps_kcal(n, r, user["weight"]) for n, r in reps)
-    return base + walk + sport
+    return base + walk + sport + extra
 
 
 def predict_weight(weight, days_log, horizon=7):

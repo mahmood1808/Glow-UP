@@ -18,12 +18,13 @@ TABLES = {
     "foods_log": ("date", *MACRO, "meal"),
     "custom_foods": ("name", "kcal", "unit", "protein", "carbs", "fat"),
     "water_log": ("date", "ml"),
-    "exercise_log": ("date", "name", "amount", "unit"),
+    "exercise_log": ("date", "name", "amount", "unit", "sets", "reps", "load", "kcal", "minutes", "intensity"),
     "predictions": ("made_on", "baseline", "predicted", "method"),
     "food_prefs": ("name", "pref"),
 }
-TEXT = {"pref", "meal", "date", "made_on", "name", "unit", "method", "sex", "goal", "reminder", "participant"}
-OPTIONAL = {"meal", "weight", "steps", "protein", "fat", "carbs", "sugar", "fiber", "goal_weight", "goal_start", "participant"}
+ROUTINE_ITEM = ("name", "sets", "reps", "load", "minutes", "intensity")
+TEXT = {"intensity", "pref", "meal", "date", "made_on", "name", "unit", "method", "sex", "goal", "reminder", "participant"}
+OPTIONAL = {"sets", "reps", "load", "kcal", "minutes", "intensity", "meal", "weight", "steps", "protein", "fat", "carbs", "sugar", "fiber", "goal_weight", "goal_start", "participant"}
 
 
 def export(con, user):
@@ -35,6 +36,9 @@ def export(con, user):
     data["meals"] = [
         {"name": m["name"], "items": rows("meal_items", MACRO, "meal_id", m["id"])}
         for m in con.execute("SELECT * FROM meals WHERE user_id=? ORDER BY id", (uid,)).fetchall()]
+    data["routines"] = [
+        {"name": r["name"], "items": rows("routine_items", ROUTINE_ITEM, "routine_id", r["id"])}
+        for r in con.execute("SELECT * FROM routines WHERE user_id=? ORDER BY id", (uid,)).fetchall()]
     return {"format": FORMAT, "version": VERSION, "exported_on": date.today().isoformat(),
             "profile": {c: user[c] for c in PROFILE}, **data}
 
@@ -55,6 +59,8 @@ def clean(row, cols):
             if c == "meal" and v not in MEALS:
                 v = None
             if c == "pref" and v not in ("like", "dislike"):
+                raise ValueError(c)
+            if c == "intensity" and v not in ("normal", "high"):
                 raise ValueError(c)
             if c in ("date", "made_on"):
                 date.fromisoformat(v)
@@ -86,7 +92,7 @@ def restore(con, user, data, min_kcal):
             raise ValueError("format")
         profile = check_profile(data["profile"], min_kcal)
         with con:
-            for table in (*TABLES, "meals"):
+            for table in (*TABLES, "meals", "routines"):
                 con.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
             con.execute("UPDATE users SET " + ",".join(f"{c}=?" for c in PROFILE)
                         + " WHERE id=?", (*profile.values(), uid))
@@ -97,10 +103,18 @@ def restore(con, user, data, min_kcal):
                 for row in (data.get(table, []) if table == "food_prefs" else data[table]):
                     values = clean(row, cols)
                     if table == "exercise_log":
-                        known = REP_EXERCISES if row["unit"] == "rep" else MET
-                        if row["unit"] not in ("rep", "min") or row["name"] not in known:
-                            raise ValueError("exercise")
+                        if row.get("kcal") is not None:       # تمرين من القسم الجديد
+                            if row["unit"] not in ("min", "set"):
+                                raise ValueError("exercise")
+                        else:
+                            known = REP_EXERCISES if row["unit"] == "rep" else MET
+                            if row["unit"] not in ("rep", "min") or row["name"] not in known:
+                                raise ValueError("exercise")
                     insert(table, cols, values)
+            for routine in data.get("routines", []):
+                new = insert("routines", ("name",), clean(routine, ("name",))).lastrowid
+                for item in routine["items"]:
+                    insert("routine_items", ROUTINE_ITEM, clean(item, ROUTINE_ITEM), "routine_id", new)
             for meal in data["meals"]:
                 new = insert("meals", ("name",), clean(meal, ("name",))).lastrowid
                 for item in meal["items"]:

@@ -14,6 +14,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import backup
 import nutrition
 import db
+import exercises
 import insights
 import ml
 import phone
@@ -106,6 +107,7 @@ def create_app(test_config=None):
         db.init()
 
     foods = load_foods(BASE / "foods.csv")
+    library = exercises.Library(BASE / "exercises.csv")
     food_entries = [(i, search.prepare(r["name"], r["category"])) for i, r in foods.iterrows()]
     categories = [(c, next((v for k, v in ICONS.items() if c.startswith(k)), "bowl"),
                    int((foods.category == c).sum()))
@@ -278,13 +280,45 @@ def create_app(test_config=None):
             " AND COUNT(i.fat)=COUNT(*)", (g.user["id"],))
         return [dict(r) for r in rows]
 
-    def day_nutrition(d, day, food, totals):
+    def day_workout(d, rows=None):
+        """تمارين اليوم بسعراتها، وتعديل هدف الأكل بسببها."""
+        con = db.get()
+        if rows is None:
+            rows = con.execute("SELECT * FROM exercise_log WHERE user_id=? AND date=? ORDER BY id",
+                               (g.user["id"], d.isoformat())).fetchall()
+        day = con.execute("SELECT weight FROM days WHERE user_id=? AND date=?",
+                          (g.user["id"], d.isoformat())).fetchone()
+        weight = (day and day["weight"]) or g.user["weight"]
+        items, kcal, minutes, sets = [], 0.0, 0.0, 0
+        for r in rows:
+            if r["kcal"] is not None:
+                k, m = r["kcal"], r["minutes"] or 0
+                sets += r["sets"] or 0
+                if r["sets"]:
+                    label = f"{r['sets']} × {r['reps']}" + (f" بوزن {r['load']:g} كجم" if r["load"] else "")
+                else:
+                    label = f"{m:g} دقيقة"
+                if r["intensity"] == "high":
+                    label += "، شدة عالية"
+            elif r["unit"] == "rep":
+                k = reps_kcal(r["name"], r["amount"], weight)
+                m = r["amount"] * REP_EXERCISES[r["name"]][1] / 60
+                label = f"{r['amount']:g} عدّة"
+            else:
+                k, m = exercise_kcal(r["name"], r["amount"], weight), r["amount"]
+                label = f"{r['amount']:g} دقيقة"
+            kcal, minutes = kcal + k, minutes + m
+            items.append(dict(r, kcal=k, minutes=m, label=label))
+        train = nutrition.training(g.user, kcal, minutes, sets)
+        return dict(items=items, kcal=kcal, minutes=minutes, sets=sets, train=train)
+
+    def day_nutrition(d, day, food, totals, du):
         """أهداف التغذية، وتقييم اليوم لو اتقفل، أو الناقص لو لسه."""
         done = bool(day and day["food_done"])
-        info = dict(goal=nutrition.targets(g.user), done=done, verdict=None,
-                    left=nutrition.remaining(g.user, totals), levels=nutrition.LEVELS)
+        info = dict(goal=nutrition.targets(du), done=done, verdict=None,
+                    left=nutrition.remaining(du, totals), levels=nutrition.LEVELS)
         if done:
-            info["verdict"] = nutrition.verdict(g.user, totals, MIN_KCAL[g.user["sex"]])
+            info["verdict"] = nutrition.verdict(du, totals, MIN_KCAL[g.user["sex"]])
         return info
 
     def day_core(d):
@@ -293,7 +327,9 @@ def create_app(test_config=None):
         key = (g.user["id"], d.isoformat())
         day = con.execute("SELECT * FROM days WHERE user_id=? AND date=?", key).fetchone()
         food = con.execute("SELECT * FROM foods_log WHERE user_id=? AND date=? ORDER BY id", key).fetchall()
-        low, high = stats.kcal_range(g.user["kcal_target"])
+        work = day_workout(d)
+        du = nutrition.for_day(g.user, work["train"])
+        low, high = stats.kcal_range(du["kcal_target"])
         eaten = sum(r["kcal"] or 0 for r in food)
         slots = []
         for slot, name, icon_name in SLOTS:
@@ -303,7 +339,8 @@ def create_app(test_config=None):
         return dict(d=d, prev=d - timedelta(1), next=d + timedelta(1), is_today=d == current_day(g.user),
                     new_day_ready=g.user["day_start"] == MANUAL and current_day(g.user) < date.today(),
                     day=day, food=food, totals=nutrition.totals(food), kcal_low=low, kcal_high=high,
-                    status=stats.kcal_status(eaten, g.user["kcal_target"]), slots=slots,
+                    status=stats.kcal_status(eaten, du["kcal_target"]), slots=slots, work=work, du=du,
+                    target=du["kcal_target"], base_target=g.user["kcal_target"],
                     other=[r for r in food if r["meal"] not in SLOT_KEYS])
 
     @app.route("/")
@@ -316,23 +353,19 @@ def create_app(test_config=None):
             f"SELECT * FROM {t} WHERE user_id=? AND date=? ORDER BY id", key).fetchall()
         day, water = ctx["day"], rows("water_log")
         weight = (day and day["weight"]) or g.user["weight"]
-        exercises = []
-        for r in rows("exercise_log"):
-            calc = reps_kcal if r["unit"] == "rep" else exercise_kcal
-            exercises.append(dict(r, kcal=calc(r["name"], r["amount"], weight)))
         h = stats.history(g.user, d)
         forecast(finished_days())
         last_weight = con.execute(
             "SELECT weight, date FROM days WHERE user_id=? AND weight IS NOT NULL AND date<? "
             "ORDER BY date DESC LIMIT 1", (g.user["id"], d.isoformat())).fetchone()
-        nutri = day_nutrition(d, day, ctx["food"], ctx["totals"])
+        nutri = day_nutrition(d, day, ctx["food"], ctx["totals"], ctx["du"])
         score = None
         if not h.empty:
             score = dict(streak=stats.streak(h), badges=stats.badges(h, g.user))
         return render_template(
             "today.html", **ctx, nutri=nutri, score=score, water=water, last_weight=last_weight,
-            water_total=sum(r["ml"] for r in water), exercises=exercises,
-            burn=h.burn.iloc[-1] if not h.empty else None, met=MET, rep_ex=REP_EXERCISES)
+            water_total=sum(r["ml"] for r in water),
+            burn=h.burn.iloc[-1] if not h.empty else None)
 
     @app.get("/food")
     @login_required
@@ -352,7 +385,7 @@ def create_app(test_config=None):
         partial = any(r["protein"] is None or r["fat"] is None or r["carbs"] is None
                       for r in ctx["food"])
         return render_template(
-            "food.html", **ctx, nutri=day_nutrition(d, ctx["day"], ctx["food"], ctx["totals"]),
+            "food.html", **ctx, nutri=day_nutrition(d, ctx["day"], ctx["food"], ctx["totals"], ctx["du"]),
             sweeteners=sweeteners, meals=meals, categories=categories, recent=recent, mine=mine,
             partial=partial)
 
@@ -772,6 +805,265 @@ def create_app(test_config=None):
             db.get().commit()
         return back(d)
 
+    # ---------- قسم التمرين ----------
+    def primary_group(name):
+        item = library.by_name.get(name)
+        if not item:
+            return None
+        return item["groups"].get("gym") or item["groups"].get("home") or next(iter(item["groups"].values()))
+
+    def parse_workout(form):
+        """بيرجع dict بالقيم المتأكد منها، أو ValueError برسالة."""
+        item = library.by_name.get(form.get("name", ""))
+        if not item:
+            raise ValueError("اختار تمرين من القايمة")
+        intensity = "high" if form.get("intensity") == "high" else "normal"
+
+        def num(key, low, high, cast=float, default=None):
+            raw = str(form.get(key) or "").strip()
+            if not raw:
+                if default is None:
+                    raise ValueError("كمّل الخانات")
+                return default
+            try:
+                v = cast(raw)
+            except ValueError:
+                raise ValueError("اكتب رقم صحيح")
+            if not math.isfinite(v) or not low <= v <= high:
+                raise ValueError(f"القيمة لازم تكون بين {low:g} و{high:g}")
+            return v
+
+        out = dict(item=item, name=item["name"], intensity=intensity, sets=None, reps=None, load=None,
+                   minutes=None, rest=int(num("rest", 0, 600, float, exercises.SETS_REST)))
+        if item["kind"] == "time":
+            out["minutes"] = num("minutes", 1, 600)
+        else:
+            out["sets"], out["reps"] = int(num("sets", 1, 30, int)), int(num("reps", 1, 300, int))
+            out["load"] = num("load", 0, 500, float, 0.0) or None
+        return out
+
+    def insert_workout(d, w, weight):
+        """بيسجل تمرين ومعاه السعرات اللي اتحسبت وقتها."""
+        item = w["item"]
+        kw = dict(minutes=w["minutes"], sets=w["sets"], reps=w["reps"], rest=w["rest"])
+        minutes = exercises.duration_minutes(item, w["intensity"], **kw)
+        kcal = exercises.kcal_for(item, weight, w["intensity"], **kw)
+        amount = w["minutes"] if item["kind"] == "time" else w["sets"] * w["reps"]
+        db.get().execute(
+            "INSERT INTO exercise_log(user_id,date,name,amount,unit,sets,reps,load,kcal,minutes,intensity)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (g.user["id"], d.isoformat(), w["name"], amount, "min" if item["kind"] == "time" else "set",
+             w["sets"], w["reps"], w["load"], kcal, minutes, w["intensity"]))
+        return kcal
+
+    def weight_on(d):
+        day = db.get().execute("SELECT weight FROM days WHERE user_id=? AND date=?",
+                               (g.user["id"], d.isoformat())).fetchone()
+        return (day and day["weight"]) or g.user["weight"]
+
+    def routines_of():
+        con = db.get()
+        out = []
+        for r in con.execute("SELECT * FROM routines WHERE user_id=? ORDER BY name", (g.user["id"],)):
+            items = con.execute("SELECT * FROM routine_items WHERE routine_id=? ORDER BY id", (r["id"],)).fetchall()
+            est = sum(exercises.kcal_for(library.by_name[i["name"]], g.user["weight"], i["intensity"] or "normal",
+                                         minutes=i["minutes"], sets=i["sets"], reps=i["reps"])
+                      for i in items if i["name"] in library.by_name)
+            out.append(dict(r, items=items, n=len(items), est=round(est)))
+        return out
+
+    def own_routine(rid):
+        r = db.get().execute("SELECT * FROM routines WHERE id=? AND user_id=?", (rid, g.user["id"])).fetchone()
+        if not r:
+            abort(404)
+        return r
+
+    @app.get("/workout")
+    @login_required
+    def workout_page():
+        d = parse_date(request.args.get("date"))
+        ctx = day_core(d)
+        con = db.get()
+        recent = con.execute(
+            "SELECT name FROM exercise_log WHERE user_id=? AND kcal IS NOT NULL GROUP BY name"
+            " ORDER BY MAX(id) DESC LIMIT 8", (g.user["id"],)).fetchall()
+        week = {}
+        since = (d - timedelta(6)).isoformat()
+        for r in con.execute("SELECT name, sets FROM exercise_log WHERE user_id=? AND date BETWEEN ? AND ?"
+                             " AND sets IS NOT NULL", (g.user["id"], since, d.isoformat())):
+            group = primary_group(r["name"])
+            if group:
+                week[group] = week.get(group, 0) + r["sets"]
+        train_days = con.execute(
+            "SELECT COUNT(DISTINCT date) FROM exercise_log WHERE user_id=? AND date BETWEEN ? AND ?",
+            (g.user["id"], since, d.isoformat())).fetchone()[0]
+        return render_template(
+            "workout.html", **ctx, modes=exercises.MODES, routines=routines_of(), recent=[r["name"] for r in recent],
+            week=sorted(week.items(), key=lambda p: -p[1]), train_days=train_days,
+            weight_kg=weight_on(d),
+            mode_counts={m: sum(1 for i in library.items if m in i["modes"]) for m in exercises.MODE_KEYS})
+
+    @app.get("/api/exercises")
+    @login_required
+    def api_exercises():
+        mode = request.args.get("mode", "gym")
+        if mode not in (*exercises.MODE_KEYS, "all"):
+            mode = "gym"
+        exact = request.args.get("name")
+        if exact:
+            item = library.by_name.get(exact)
+            return jsonify([item] if item else [])
+        limit = min(max(request.args.get("limit", 80, int), 1), 120)
+        found, total = library.find(request.args.get("q", ""), mode, request.args.getlist("group"), limit)
+        for item in found:
+            item["group"] = item["groups"].get(mode) or next(iter(item["groups"].values()))
+        return jsonify(dict(items=found, total=total, groups=library.group_names(mode) if mode != "all" else []))
+
+    @app.get("/api/exercise/last")
+    @login_required
+    def api_exercise_last():
+        name = request.args.get("name", "")
+        con = db.get()
+        rows = con.execute(
+            "SELECT date, sets, reps, load, minutes, intensity FROM exercise_log WHERE user_id=? AND name=?"
+            " AND kcal IS NOT NULL ORDER BY date DESC, id DESC LIMIT 3", (g.user["id"], name)).fetchall()
+        best = con.execute(
+            "SELECT MAX(load) FROM exercise_log WHERE user_id=? AND name=? AND load IS NOT NULL",
+            (g.user["id"], name)).fetchone()[0]
+        return jsonify(dict(last=[dict(r) for r in rows], best_load=best))
+
+    @app.post("/workout/log")
+    @login_required
+    def workout_log():
+        d = parse_date(request.form.get("date"))
+        try:
+            w = parse_workout(request.form)
+        except ValueError as e:
+            flash(str(e))
+        else:
+            kcal = insert_workout(d, w, weight_on(d))
+            db.get().commit()
+            flash(f"اتسجل {w['name']}، حرق حوالي {round(kcal)} سعر")
+        return back(d, "workout_page")
+
+    @app.post("/workout/routine/save-day")
+    @login_required
+    def routine_from_day():
+        d = parse_date(request.form.get("date"))
+        name = request.form.get("name", "").strip()[:60]
+        con = db.get()
+        rows = con.execute("SELECT * FROM exercise_log WHERE user_id=? AND date=? AND kcal IS NOT NULL ORDER BY id",
+                           (g.user["id"], d.isoformat())).fetchall()
+        if not name:
+            flash("اكتب اسم للروتين")
+        elif not rows:
+            flash("سجل تمارين الأول وبعدين احفظها كروتين")
+        else:
+            rid = con.execute("INSERT INTO routines(user_id,name) VALUES(?,?)", (g.user["id"], name)).lastrowid
+            for r in rows:
+                con.execute("INSERT INTO routine_items(routine_id,name,sets,reps,load,minutes,intensity)"
+                            " VALUES(?,?,?,?,?,?,?)", (rid, r["name"], r["sets"], r["reps"], r["load"],
+                                                       None if r["sets"] else r["minutes"], r["intensity"]))
+            con.commit()
+            flash(f"اتحفظ روتين {name}")
+        return back(d, "workout_page")
+
+    @app.post("/workout/routine/add")
+    @login_required
+    def routine_add():
+        """بيضيف تمرين لروتين موجود، أو لروتين جديد بالاسم."""
+        d = parse_date(request.form.get("date"))
+        con = db.get()
+        try:
+            w = parse_workout(request.form)
+            target = request.form.get("routine", "")
+            if target == "new":
+                name = request.form.get("new_name", "").strip()[:60]
+                if not name:
+                    raise ValueError("اكتب اسم الروتين الجديد")
+                rid = con.execute("INSERT INTO routines(user_id,name) VALUES(?,?)", (g.user["id"], name)).lastrowid
+            else:
+                rid = own_routine(int(target))["id"]
+        except ValueError as e:
+            flash(str(e))
+            return back(d, "workout_page")
+        con.execute("INSERT INTO routine_items(routine_id,name,sets,reps,load,minutes,intensity) VALUES(?,?,?,?,?,?,?)",
+                    (rid, w["name"], w["sets"], w["reps"], w["load"], w["minutes"], w["intensity"]))
+        con.commit()
+        flash(f"اتضاف {w['name']} للروتين")
+        return back(d, "workout_page")
+
+    @app.get("/workout/routine/<int:rid>")
+    @login_required
+    def routine_page(rid):
+        r = own_routine(rid)
+        items = db.get().execute("SELECT * FROM routine_items WHERE routine_id=? ORDER BY id", (rid,)).fetchall()
+        d = parse_date(request.args.get("date"))
+        shown = [dict(i, item=library.by_name.get(i["name"])) for i in items]
+        total = sum(exercises.kcal_for(x["item"], weight_on(d), x["intensity"] or "normal", minutes=x["minutes"],
+                                       sets=x["sets"], reps=x["reps"]) for x in shown if x["item"])
+        return render_template("routine.html", r=r, items=shown, d=d, total=round(total))
+
+    @app.post("/workout/routine/<int:rid>/item/<int:item>")
+    @login_required
+    def routine_item(rid, item):
+        own_routine(rid)
+        con = db.get()
+        row = con.execute("SELECT * FROM routine_items WHERE id=? AND routine_id=?", (item, rid)).fetchone()
+        if not row:
+            abort(404)
+        if request.form.get("remove"):
+            con.execute("DELETE FROM routine_items WHERE id=?", (item,))
+        else:
+            try:
+                w = parse_workout({**request.form, "name": row["name"]})
+            except ValueError as e:
+                flash(str(e))
+            else:
+                con.execute("UPDATE routine_items SET sets=?,reps=?,load=?,minutes=?,intensity=? WHERE id=?",
+                            (w["sets"], w["reps"], w["load"], w["minutes"], w["intensity"], item))
+        con.commit()
+        return redirect(url_for("routine_page", rid=rid, date=request.form.get("date", "")))
+
+    @app.post("/workout/routine/<int:rid>/rename")
+    @login_required
+    def routine_rename(rid):
+        own_routine(rid)
+        name = request.form.get("name", "").strip()[:60]
+        if name:
+            db.get().execute("UPDATE routines SET name=? WHERE id=?", (name, rid))
+            db.get().commit()
+        return redirect(url_for("routine_page", rid=rid, date=request.form.get("date", "")))
+
+    @app.post("/workout/routine/<int:rid>/delete")
+    @login_required
+    def routine_delete(rid):
+        own_routine(rid)
+        db.get().execute("DELETE FROM routines WHERE id=?", (rid,))
+        db.get().commit()
+        flash("اتمسح الروتين")
+        return back(parse_date(request.form.get("date")), "workout_page")
+
+    @app.post("/workout/routine/<int:rid>/log")
+    @login_required
+    def routine_log(rid):
+        r = own_routine(rid)
+        d = parse_date(request.form.get("date"))
+        con = db.get()
+        weight, total, count = weight_on(d), 0.0, 0
+        for row in con.execute("SELECT * FROM routine_items WHERE routine_id=? ORDER BY id", (rid,)):
+            try:
+                w = parse_workout(dict(name=row["name"], sets=row["sets"] or "", reps=row["reps"] or "",
+                                       load=row["load"] or "", minutes=row["minutes"] or "",
+                                       intensity=row["intensity"] or "normal"))
+            except ValueError:
+                continue
+            total += insert_workout(d, w, weight)
+            count += 1
+        con.commit()
+        flash(f"اتسجل روتين {r['name']}: {count} تمرين، حرق حوالي {round(total)} سعر" if count else "الروتين فاضي")
+        return back(d, "workout_page")
+
     def upsert_day(d, **fields):
         """بيغير الخانات المطلوبة بس في سجل اليوم."""
         con = db.get()
@@ -843,7 +1135,7 @@ def create_app(test_config=None):
                  "custom": "custom_foods", "meal": "meals"}.get(kind)
         if not table:
             abort(404)
-        page = "food_page" if kind in ("food", "custom", "meal") else "today"
+        page = "food_page" if kind in ("food", "custom", "meal") else "workout_page" if kind == "exercise" else "today"
         cur = db.get().execute(f"DELETE FROM {table} WHERE id=? AND user_id=?", (item, g.user["id"]))
         db.get().commit()
         if not cur.rowcount:
@@ -930,7 +1222,7 @@ def create_app(test_config=None):
                     water=int(r.water), steps=None if pd.isna(r.steps) else int(r.steps),
                     trained=bool(r.trained),
                     status=None if pd.isna(r.food) else
-                    stats.kcal_status(r.food, g.user["kcal_target"])))
+                    stats.kcal_status(r.food, r.target)))
         week_nutri = []
         if not h.empty:
             for _, r in h.iloc[-7:].iterrows():
@@ -938,8 +1230,9 @@ def create_app(test_config=None):
                     continue
                 rows = db.get().execute("SELECT * FROM foods_log WHERE user_id=? AND date=?",
                                         (g.user["id"], r.date)).fetchall()
+                train = nutrition.training(g.user, r.ex_kcal, r.minutes, r.sets)
                 week_nutri.append(dict(date=r.date[5:], **nutrition.verdict(
-                    g.user, nutrition.totals(rows), MIN_KCAL[g.user["sex"]])))
+                    nutrition.for_day(g.user, train), nutrition.totals(rows), MIN_KCAL[g.user["sex"]])))
         extra["week_nutri"] = week_nutri
         extra["levels"] = nutrition.LEVELS
         low, high = stats.kcal_range(g.user["kcal_target"])

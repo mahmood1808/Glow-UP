@@ -28,14 +28,16 @@ SYNONYMS = [
     "سجق سوسيس", "مانج منج", "شيبس شيبسي تشيبس", "قشط قشد", "جمبري جمبر ربيان",
     "كبد كبده", "بيض بيضه", "شاي تي", "حمص حمّص", "كنافه كنافا", "بقلاوه بقلاوا",
     "مياه ماء ميه", "نشويات كارب", "بروتين بروتينات", "دهون دسم",
+    # تمارين
+    "بنك بنش bench", "اسكوات سكوات سكوت squat squats", "تراي ترايسبس triceps tricep",
+    "باي بايسبس biceps bicep curl", "ضغط بوش بوشاب push", "عقله بولاب pullup pull",
+    "ديدلفت ديدليفت deadlift", "ظهر ضهر back", "رجل ارجل رجلين legs leg", "صدر chest",
+    "كتف اكتاف shoulder shoulders", "بطن abs كور core", "موخره جلوت glutes glute",
+    "سمانه calf calves", "فخذ افخاذ thigh", "كارديو cardio", "ساعد forearm", "كرنش crunch",
+    "بلانك plank", "جري ركض running run", "مشي walking walk", "سباحه swim swimming",
+    "يوجا yoga", "اطاله ستريتش stretch stretching", "لونجز طعان lunge lunges",
+    "ديبس dips متوازي", "كيبل cable", "دامبل dumbbell دمبل", "بار barbell", "مكنه جهاز machine",
 ]
-GROUPS = {}
-for _line in SYNONYMS:
-    _words = _line.split()
-    for _w in _words:
-        GROUPS.setdefault(_w, set()).update(_words)
-
-
 def norm(text):
     text = TASHKEEL.sub("", str(text)).translate(DIGITS).lower()
     for a, b in LETTERS.items():
@@ -57,6 +59,17 @@ def stem(word):
     if len(word) >= 4 and word[-1] in "اويه":
         word = word[:-1]
     return word
+
+
+GROUPS = {}
+for _line in SYNONYMS:
+    _words = [norm(w) for w in _line.split()]
+    for _w in _words:
+        GROUPS.setdefault(_w, set()).update(_words)
+        GROUPS.setdefault(stem(_w), set()).update(_words)
+
+
+STOP = {"عضلات", "عضله", "تمرين", "تمارين", "بتاع", "بتاعه", "علي", "في", "من", "و"}
 
 
 def tokens(text):
@@ -124,6 +137,7 @@ def rank(text, entries, limit=80):
     """entries: [(مفتاح, prepared)]. بيرجع المفاتيح من الأقرب. الكلمات كلها لازم تتلاقي،
     ولو مفيش ولا صنف بيطابق كله بنعرض بالأصناف اللي اتطابق فيها نص الكلمات على الأقل."""
     query = tokens(text)
+    query = [t for t in query if t[0] not in STOP] or query
     if not query:
         return []
     scored = []

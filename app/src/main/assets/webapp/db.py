@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS water_log(
 CREATE TABLE IF NOT EXISTS exercise_log(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL,
   name TEXT NOT NULL, amount REAL NOT NULL, unit TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS routines(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS routine_items(
+  id INTEGER PRIMARY KEY, routine_id INTEGER NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, sets INTEGER, reps INTEGER, load REAL, minutes REAL, intensity TEXT);
 CREATE TABLE IF NOT EXISTS meals(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meal_items(
@@ -70,7 +75,10 @@ def init():
             ("foods_log", "meal", "TEXT"),
             ("meal_items", "sugar", "REAL"), ("meal_items", "fiber", "REAL"),
             ("custom_foods", "protein", "REAL"), ("custom_foods", "carbs", "REAL"),
-            ("custom_foods", "fat", "REAL")):
+            ("custom_foods", "fat", "REAL"),
+            ("exercise_log", "sets", "INTEGER"), ("exercise_log", "reps", "INTEGER"),
+            ("exercise_log", "load", "REAL"), ("exercise_log", "kcal", "REAL"),
+            ("exercise_log", "minutes", "REAL"), ("exercise_log", "intensity", "TEXT")):
         if column not in {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
     con.commit()
