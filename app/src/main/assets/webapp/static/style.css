@@ -304,3 +304,40 @@ dialog#add-sheet~#toast,dialog[open]~#toast{z-index:60}
 .ritem .ractions{display:flex;gap:6px;margin-inline-start:auto}
 .danger-btn{background:none;border:1px solid var(--far);color:var(--far)}
 @media (min-width:900px){.rcard{flex-basis:240px}.exresults{max-width:760px}}
+
+/* ===== إحساس تطبيق موبايل ===== */
+html{-webkit-tap-highlight-color:transparent;touch-action:manipulation;overscroll-behavior-y:none}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text}
+::-webkit-scrollbar{display:none}
+a,button,img,svg{-webkit-user-drag:none}
+button,.btn,nav a,.menu a,summary,.exresults button,.pills button,.modes button,.groups button,.rcard,.tag,.again button{transition:transform .14s cubic-bezier(.2,.8,.2,1),background-color .18s,color .18s,filter .18s,opacity .18s,box-shadow .18s}
+button:active,.btn:active,nav a:active,.menu a:active,.exresults button:active,.pills button:active,.modes button:active,.groups button:active,.rcard:active,.tag:active,.again button:active{transform:scale(.95)}
+.menu a:active,.exresults button:active,summary:active{background:var(--sunk)}
+@media (hover:none){button:hover{filter:none}.exresults button:hover{background:none}}
+nav a[aria-current] .ic{transform:translateY(-1px) scale(1.12)}nav a .ic{transition:transform .25s cubic-bezier(.3,1.4,.4,1)}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes fade{from{opacity:0}}
+@keyframes sheet-up{from{transform:translateY(100%)}to{transform:none}}
+@keyframes toast-in{from{opacity:0;transform:translateY(24px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes spin{to{transform:rotate(360deg)}}
+body.boot main>*{animation:rise .38s cubic-bezier(.2,.8,.2,1) both}
+body.boot main>*:nth-child(2){animation-delay:.04s}body.boot main>*:nth-child(3){animation-delay:.08s}body.boot main>*:nth-child(4){animation-delay:.12s}body.boot main>*:nth-child(5){animation-delay:.16s}body.boot main>*:nth-child(n+6){animation-delay:.2s}
+body.boot .gauge .fill{transform-origin:100% 50%;animation:grow .8s cubic-bezier(.2,.8,.2,1) .15s both}
+body.boot .bars i::after{transform-origin:100% 50%;animation:grow .8s cubic-bezier(.2,.8,.2,1) .2s both}
+body.leaving main{opacity:0;transform:translateY(6px);transition:opacity .11s,transform .11s}
+.sheet[open]{animation:sheet-up .36s cubic-bezier(.2,.9,.2,1)}
+.sheet[open]::backdrop{animation:fade .28s ease both}
+.sheet-head{position:relative;padding-top:24px}
+.sheet-head::before{content:"";position:absolute;top:9px;inset-inline:0;margin-inline:auto;width:40px;height:4px;border-radius:2px;background:var(--line)}
+#toast:not([hidden]){animation:toast-in .34s cubic-bezier(.2,1.2,.3,1)}
+#ptr{position:fixed;top:0;inset-inline:0;margin-inline:auto;width:40px;height:40px;border-radius:50%;background:var(--surface);color:var(--accent);display:grid;place-items:center;box-shadow:0 4px 16px #0003;z-index:80;transform:translateY(-60px);opacity:0;pointer-events:none}
+#ptr.spin .ic{animation:spin .7s linear infinite}
+@view-transition{navigation:auto}
+nav{view-transition-name:bottomnav}
+::view-transition-old(root){animation:.12s ease both fade-out}
+::view-transition-new(root){animation:.24s cubic-bezier(.2,.8,.2,1) both vt-in}
+@keyframes fade-out{to{opacity:0}}
+@keyframes vt-in{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}

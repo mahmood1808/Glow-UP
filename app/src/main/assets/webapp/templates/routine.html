@@ -10,13 +10,13 @@
   <h2>التمارين</h2>
   <ul class="ritems">{% for i in items %}
     <li><form method="post" action="{{ url_for('routine_item', rid=r.id, item=i.id) }}" class="ritem">{{ hidden() }}
-      <b>{{ i.name }}</b>
+      <b dir="auto">{{ shown(i.name) }}</b>
       {% if i.item and i.item.kind == 'time' %}<label>دقايق<input type="number" name="minutes" min="1" max="600" value="{{ '%g'|format(i.minutes) if i.minutes else '' }}" required></label>
       {% else %}<label>مجموعات<input type="number" name="sets" min="1" max="30" value="{{ i.sets or '' }}" required></label>
       <label>عدّات<input type="number" name="reps" min="1" max="300" value="{{ i.reps or '' }}" required></label>
       <label>وزن كجم<input type="number" name="load" min="0" max="500" step="any" value="{{ '%g'|format(i.load) if i.load else '' }}"></label>{% endif %}
       <label class="check"><input type="checkbox" name="intensity" value="high" {{ 'checked' if i.intensity == 'high' }}>شدة عالية</label>
-      <span class="ractions"><button class="soft">احفظ</button><button class="ghost danger" name="remove" value="1" aria-label="شيل {{ i.name }}">{{ icon("trash") }}</button></span></form></li>
+      <span class="ractions"><button class="soft">احفظ</button><button class="ghost danger" name="remove" value="1" aria-label="شيل {{ shown(i.name) }}">{{ icon("trash") }}</button></span></form></li>
   {% else %}<li class="empty">الروتين فاضي. ضيف تمارين من صفحة التمرين.</li>{% endfor %}</ul>
 </section>
 <section class="panel">

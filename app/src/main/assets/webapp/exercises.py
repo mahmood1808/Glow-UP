@@ -79,6 +79,8 @@ class Library:
                 weighted=r.يحتاج_وزن == "نعم", goals=_list(r.الهدف), how=r.وصف_قصير, mistakes=r.أخطاء_شائعة,
                 easier=r.بديل_أسهل, harder=r.بديل_أصعب)
             row["modes"] = modes_of(row)
+            # تمارين الجيم بأسمائها الإنجليزي المتعارف عليها، والباقي بالعربي
+            row["display"] = row["english"] if "gym" in row["modes"] and row["english"] else row["name"]
             row["groups"] = {m: group_of(row, m) for m in row["modes"]}
             self.items.append(row)
         self.by_name = {r["name"]: r for r in self.items}
@@ -86,6 +88,10 @@ class Library:
             f'{r["name"]} {r["english"]}',
             f'{r["muscle"]} {" ".join(r["helpers"])} {r["equipment"]} {r["category"]}'))
             for i, r in enumerate(self.items)]
+
+    def shown(self, name):
+        item = self.by_name.get(name)
+        return item["display"] if item else name
 
     def group_names(self, mode):
         order = SPORT_ORDER if mode == "sport" else GROUP_ORDER

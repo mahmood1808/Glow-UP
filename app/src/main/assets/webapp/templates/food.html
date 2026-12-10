@@ -15,7 +15,7 @@
 <div id="food-live" data-live>
   <section class="panel foodsum {{ status }}">
     {% set scale = [target * 1.5, eaten * 1.05]|max %}
-    <p class="sumline"><b>{{ eaten }}</b><span>سعر من {{ kcal_low }} إلى {{ kcal_high }}</span></p>
+    <p class="sumline"><b data-count="{{ eaten }}">{{ eaten }}</b><span>سعر من {{ kcal_low }} إلى {{ kcal_high }}</span></p>
     <div class="gauge" role="img" aria-label="أكلت {{ eaten }} سعر، والنطاق من {{ kcal_low }} إلى {{ kcal_high }}">
       <i class="zone" style="inset-inline-start:{{ 100 * kcal_low / scale }}%;width:{{ 100 * (kcal_high - kcal_low) / scale }}%"></i>
       <i class="fill" style="width:{{ 100 * eaten / scale }}%"></i>

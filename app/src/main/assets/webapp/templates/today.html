@@ -22,7 +22,7 @@
 {% set scale = [target * 1.5, eaten * 1.05]|max %}
 <section class="panel budget {{ 'open' if eaten < kcal_low and not done else status }}">
   <div class="budget-head">
-    <p><b>{{ eaten }}</b><span>سعر أكلته</span></p>
+    <p><b data-count="{{ eaten }}">{{ eaten }}</b><span>سعر أكلته</span></p>
     <p class="verdict">{% if eaten < kcal_low %}{% if done %}{{ "قريب من النطاق" if status == "near" else "أقل من النطاق، ما تقللش عن احتياجك" }}{% else %}فاضل {{ kcal_low - eaten }} سعر وتدخل النطاق{% endif %}{% elif eaten <= kcal_high %}داخل النطاق، يومك مظبوط{% elif status == "near" %}زيادة بسيطة، محسوب نص يوم{% else %}أعلى من النطاق، بكرة يوم جديد{% endif %}</p>
   </div>
   <div class="gauge" role="img" aria-label="أكلت {{ eaten }} سعر، والنطاق من {{ kcal_low }} إلى {{ kcal_high }}">

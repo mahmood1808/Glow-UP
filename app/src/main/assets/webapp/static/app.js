@@ -353,7 +353,7 @@ if (raw) {
 let currentSlot = "";
 const toast = document.getElementById("toast");
 let toastTimer;
-const say = text => {
+let say = text => {
   if (!text || !toast) return;
   (document.querySelector("dialog[open]") || document.body).append(toast);
   toast.textContent = text;
@@ -406,8 +406,8 @@ if (browser) {
   const row = f => {
     const li = document.createElement("li"), b = document.createElement("button");
     const name = document.createElement("span"), meta = document.createElement("small"), lv = document.createElement("em");
-    b.type = "button"; name.textContent = f.name;
-    meta.textContent = [f.group, f.equipment !== "بدون" ? f.equipment : "", f.kind === "time" ? "بالدقايق" : ""].filter(Boolean).join("، ");
+    b.type = "button"; name.textContent = f.display; name.dir = "auto";
+    meta.textContent = [f.display !== f.name ? f.name : "", f.group, f.equipment !== "بدون" ? f.equipment : "", f.kind === "time" ? "بالدقايق" : ""].filter(Boolean).join("، ");
     lv.textContent = f.level; lv.className = levelClass[f.level] || "";
     const left = document.createElement("div"); left.append(name, meta); b.append(left, lv);
     b.onclick = () => open(f);
@@ -467,9 +467,10 @@ if (browser) {
   const chip = (text, cls) => { const s = document.createElement("span"); s.textContent = text; if (cls) s.className = cls; return s; };
   const open = async f => {
     picked = f; cache[f.name] = f;
-    sel("ex-title").textContent = f.name;
+    sel("ex-title").textContent = f.display;
     sel("ex-name").value = f.name;
-    sel("ex-meta").replaceChildren(...[f.english && chip(f.english, "en"), chip(f.muscle), ...f.helpers.slice(0, 3).map(h => chip(h, "aux")),
+    sel("ex-intensity-label").textContent = f.modes.length === 1 && f.modes[0] === "sport" ? "المجهود" : "الشدة";
+    sel("ex-meta").replaceChildren(...[f.display !== f.name && chip(f.name), f.display === f.name && f.english && chip(f.english, "en"), chip(f.muscle), ...f.helpers.slice(0, 3).map(h => chip(h, "aux")),
       f.equipment !== "بدون" && chip(f.equipment), chip(f.level, levelClass[f.level])].filter(Boolean));
     const timeKind = f.kind === "time";
     sel("ex-reps").hidden = timeKind; sel("ex-time").hidden = !timeKind;
@@ -480,7 +481,7 @@ if (browser) {
     sel("ex-how").hidden = !f.how; sel("ex-how").open = false; sel("ex-routine").open = false;
     const alts = [["أسهل", f.easier], ["أصعب", f.harder]].filter(a => a[1]);
     sel("ex-alts").replaceChildren(...alts.map(([label, n]) => {
-      const b = document.createElement("button"); b.type = "button"; b.className = "soft"; b.textContent = `${label}: ${n}`;
+      const b = document.createElement("button"); b.type = "button"; b.className = "soft"; b.textContent = `${label}: ${(cache[n] && cache[n].display) || n}`;
       b.onclick = async () => {
         if (!cache[n]) { const r = await (await fetch("/api/exercises?name=" + encodeURIComponent(n))).json(); if (r[0]) cache[n] = r[0]; }
         if (cache[n]) open(cache[n]);
@@ -542,7 +543,7 @@ document.addEventListener("submit", async e => {
   const button = e.submitter;
   if (button) button.disabled = true;
   try {
-    const res = await fetch((button && button.formAction) || form.getAttribute("action"), { method: "POST", body });
+    const res = await fetch((button && button.getAttribute("formaction")) || form.getAttribute("action"), { method: "POST", body });
     if (!res.ok) throw new Error(res.status);
     swapLive(await res.text());
     form.dispatchEvent(new CustomEvent("ajax-done"));
@@ -580,3 +581,111 @@ try {
   sessionStorage.removeItem("scroll");
   if (saved && saved.path === location.pathname) addEventListener("load", () => scrollTo(0, saved.y));
 } catch (err) {}
+
+// ===== إحساس تطبيق: اهتزاز، انتقالات، سحب للتحديث، سحب الشيت =====
+const haptic = kind => {
+  try {
+    if (window.AndroidApp && window.AndroidApp.haptic) window.AndroidApp.haptic(kind);
+    else if (navigator.vibrate) navigator.vibrate(kind === "success" ? [8, 40, 8] : kind === "warn" ? 28 : 7);
+  } catch (e) {}
+};
+let lastTick = 0;
+document.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse") return;
+  const t = e.target.closest && e.target.closest("button:not(:disabled), a[href], summary, [role=tab]");
+  const now = performance.now();
+  if (!t || now - lastTick < 70) return;
+  lastTick = now;
+  haptic(t.matches(".danger, .ghost.danger") ? "warn" : "tick");
+}, { passive: true });
+const sayOriginal = say;
+say = text => { if (text) haptic("success"); sayOriginal(text); };
+
+setTimeout(() => document.body.classList.remove("boot"), 1100);
+addEventListener("pageshow", () => document.body.classList.remove("leaving"));
+if (!window.CSSViewTransitionRule) document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("a[href]");
+  if (!a || a.target || e.defaultPrevented || e.metaKey || e.ctrlKey || a.origin !== location.origin
+      || a.hasAttribute("download") || (a.getAttribute("href") || "").startsWith("#")) return;
+  e.preventDefault();
+  document.body.classList.add("leaving");
+  setTimeout(() => { location.href = a.href; }, 110);
+});
+
+// لون شريط الحالة يتبع المظهر
+const bars = () => {
+  if (!window.AndroidApp || !window.AndroidApp.setBars) return;
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  window.AndroidApp.setBars(dark ? "#0b1215" : "#12323a");
+};
+bars();
+document.getElementById("theme").addEventListener("click", () => setTimeout(bars, 30));
+
+// الأرقام الكبيرة بتعد لحد قيمتها
+document.querySelectorAll("[data-count]").forEach(el => {
+  const to = Number(el.dataset.count);
+  if (!isFinite(to) || !to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const start = performance.now();
+  const step = now => {
+    const k = Math.min((now - start) / 700, 1);
+    el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+});
+
+// سحب لتحت من أول الصفحة بيحدّث
+(() => {
+  if (!("ontouchstart" in window)) return;
+  const ind = document.createElement("div");
+  ind.id = "ptr"; ind.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>';
+  document.body.append(ind);
+  let y0 = null, pull = 0, ready = false;
+  addEventListener("touchstart", e => {
+    y0 = scrollY <= 0 && !document.querySelector("dialog[open]") && e.touches.length === 1 ? e.touches[0].clientY : null;
+    pull = 0; ready = false;
+  }, { passive: true });
+  addEventListener("touchmove", e => {
+    if (y0 === null) return;
+    pull = Math.max(0, e.touches[0].clientY - y0);
+    if (scrollY > 0 || pull <= 0) { ind.style.opacity = 0; return; }
+    const shift = Math.min(pull * 0.5, 80);
+    ind.style.transition = "none"; ind.style.opacity = Math.min(pull / 90, 1);
+    ind.style.transform = `translateY(${shift - 50}px) rotate(${pull * 2}deg)`;
+    if (!ready && pull > 130) { ready = true; haptic("tick"); }
+  }, { passive: true });
+  addEventListener("touchend", () => {
+    if (y0 === null) return;
+    y0 = null;
+    ind.style.transition = "transform .25s ease, opacity .25s";
+    if (ready) { ind.classList.add("spin"); ind.style.opacity = 1; ind.style.transform = "translateY(30px)"; haptic("success"); setTimeout(() => location.reload(), 250); }
+    else { ind.style.opacity = 0; ind.style.transform = "translateY(-60px)"; }
+  }, { passive: true });
+})();
+
+// سحب الشيت لتحت بيقفله
+document.querySelectorAll("dialog.sheet").forEach(dlg => {
+  const head = dlg.querySelector(".sheet-head");
+  if (!head) return;
+  let y0 = null, dy = 0, t0 = 0;
+  head.addEventListener("touchstart", e => { y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); dlg.style.transition = "none"; }, { passive: true });
+  head.addEventListener("touchmove", e => {
+    if (y0 === null) return;
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    dlg.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  head.addEventListener("touchend", () => {
+    if (y0 === null) return;
+    const fast = dy / Math.max(Date.now() - t0, 1) > 0.6;
+    y0 = null;
+    dlg.style.transition = "transform .22s ease";
+    if (dy > 120 || (fast && dy > 40)) {
+      dlg.style.transform = "translateY(100%)";
+      setTimeout(() => { dlg.close(); dlg.style.transform = ""; dlg.style.transition = ""; }, 200);
+    } else {
+      dlg.style.transform = "";
+      setTimeout(() => { dlg.style.transition = ""; }, 240);
+    }
+  });
+});

@@ -108,6 +108,7 @@ def create_app(test_config=None):
 
     foods = load_foods(BASE / "foods.csv")
     library = exercises.Library(BASE / "exercises.csv")
+    app.jinja_env.globals["shown"] = library.shown
     food_entries = [(i, search.prepare(r["name"], r["category"])) for i, r in foods.iterrows()]
     categories = [(c, next((v for k, v in ICONS.items() if c.startswith(k)), "bowl"),
                    int((foods.category == c).sum()))
@@ -943,7 +944,7 @@ def create_app(test_config=None):
         else:
             kcal = insert_workout(d, w, weight_on(d))
             db.get().commit()
-            flash(f"اتسجل {w['name']}، حرق حوالي {round(kcal)} سعر")
+            flash(f"اتسجل {library.shown(w['name'])}، حرق حوالي {round(kcal)} سعر")
         return back(d, "workout_page")
 
     @app.post("/workout/routine/save-day")
@@ -990,7 +991,7 @@ def create_app(test_config=None):
         con.execute("INSERT INTO routine_items(routine_id,name,sets,reps,load,minutes,intensity) VALUES(?,?,?,?,?,?,?)",
                     (rid, w["name"], w["sets"], w["reps"], w["load"], w["minutes"], w["intensity"]))
         con.commit()
-        flash(f"اتضاف {w['name']} للروتين")
+        flash(f"اتضاف {library.shown(w['name'])} للروتين")
         return back(d, "workout_page")
 
     @app.get("/workout/routine/<int:rid>")
